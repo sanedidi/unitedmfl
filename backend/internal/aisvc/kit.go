@@ -36,6 +36,7 @@ type KitSettings struct {
 	Shrink        bool   `json:"shrink"`         // send the face crop (≤768 px), not the whole photo
 	Reuse         bool   `json:"reuse"`          // «re-dress all» skips people whose photo and master did not change
 	Retry         int    `json:"retry"`          // extra attempts when the result fails the face check (0 | 1)
+	Scope         string `json:"scope"`          // body (head, neck, arms over the whole frame) | head (head zone only)
 }
 
 // DefaultKitPrompt is the owner's squad-portrait prompt, generalised to any team.
@@ -173,7 +174,7 @@ Change ONLY the clothing. Preserve EVERYTHING else. Photorealistic, professional
 func defaultKit() KitSettings {
 	return KitSettings{AutoOnKit: true, AutoOnPlayer: true, Describe: true, Analyze: true, Quality: "high",
 		Size: "original", Background: "auto", Framing: "auto", Pose: "front", Prompt: DefaultKitPrompt,
-		Mode: "strict", HeadQuality: "high", EtalonQuality: "max", Complexity: "low", Shrink: true, Reuse: true, Retry: 1}
+		Mode: "strict", HeadQuality: "high", EtalonQuality: "max", Complexity: "low", Shrink: true, Reuse: true, Retry: 1, Scope: "body"}
 }
 
 func (k *KitSettings) merge() {
@@ -208,6 +209,9 @@ func (k *KitSettings) merge() {
 		k.Mode, k.HeadQuality, k.EtalonQuality, k.Complexity = d.Mode, d.HeadQuality, d.EtalonQuality, d.Complexity
 		k.Shrink, k.Reuse, k.Retry = d.Shrink, d.Reuse, d.Retry
 	}
+	if k.Scope == "" {
+		k.Scope = d.Scope
+	}
 }
 
 func (k *KitSettings) validate(e map[string]string) {
@@ -237,6 +241,9 @@ func (k *KitSettings) validate(e map[string]string) {
 	}
 	if !contains([]string{"low", "medium", "high", "auto"}, k.Complexity) {
 		e["kit.complexity"] = "low, medium, high yoki auto"
+	}
+	if !contains([]string{"body", "head"}, k.Scope) {
+		e["kit.scope"] = "body yoki head"
 	}
 	if k.Retry < 0 || k.Retry > 1 {
 		e["kit.retry"] = "0 yoki 1"

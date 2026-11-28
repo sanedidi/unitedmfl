@@ -538,9 +538,10 @@ func composite(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA) *i
 	out := image.NewRGBA(plate.Bounds())
 	copy(out.Pix, plate.Pix)
 	if gen.Bounds().Dx() != z.W || gen.Bounds().Dy() != z.H {
-		gen = coverResize(gen, z.W, z.H)
+		gen = stretch(gen, z.W, z.H)
 	}
-	if s := backdropShift(plate, alpha, z, gen); s != [3]int{} {
+	whole := z.rect() == plate.Bounds() // the model repainted the backdrop itself
+	if s := backdropShift(plate, alpha, z, gen); !whole && s != [3]int{} {
 		adj := image.NewRGBA(gen.Bounds())
 		for i := 0; i < len(gen.Pix); i += 4 {
 			for c := 0; c < 3; c++ {
@@ -581,4 +582,183 @@ func decodeNRGBA(data []byte) (*image.NRGBA, error) {
 		}
 	}
 	return n, nil
+}
+
+// bodyAlpha widens the editable area from the head zone to everything that is not
+// the jersey: head, neck, both arms and the backdrop. It is read from the stored
+// plate (the jersey over a flat backdrop) and the head alpha, so masters approved
+// before this change keep working. The jersey stays 0 except a 2 px rim that is
+// blended, so painted skin meets the fabric without a grey seam.
+// It also returns the template for the model: the plate with the mannequin
+// silhouette wiped back to the backdrop, so the model draws a real neck.
+// ok is false when the backdrop is not exactly flat (a master cut out by colour):
+// then the jersey cannot be told from a light-grey backdrop safely and the caller
+// keeps to the head zone.
+func bodyAlpha(plate *image.RGBA, head *image.Gray) (alpha *image.Gray, tmpl *image.RGBA, ok bool) {
+	w, h := plate.Bounds().Dx(), plate.Bounds().Dy()
+	bg := borderTone(plate)
+	sil := color.RGBA{uint8(int(bg.R) * 78 / 100), uint8(int(bg.G) * 78 / 100), uint8(int(bg.B) * 78 / 100), 0xFF}
+
+	// a master cut out by its own alpha sits on an exactly flat backdrop
+	flat, all := 0, 0
+	for x := 0; x < w; x += 2 {
+		for _, y := range []int{0, 1} {
+			all++
+			if plate.RGBAAt(x, y) == bg {
+				flat++
+			}
+		}
+	}
+	if flat*100 < all*95 {
+		return nil, nil, false
+	}
+
+	free := make([]bool, w*h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := y*w + x
+			c := plate.RGBAAt(x, y)
+			free[i] = head.Pix[head.PixOffset(x, y)] > 0 || c == bg || near(c, sil, 1)
+		}
+	}
+	// keep free components that touch the frame or the head, and larger
+	// pockets, e.g. between a sleeve and the body
+	edit := make([]bool, w*h)
+	seen := make([]bool, w*h)
+	var comp []int
+	for s := range free {
+		if !free[s] || seen[s] {
+			continue
+		}
+		comp = comp[:0]
+		keep := false
+		stack := []int{s}
+		seen[s] = true
+		for len(stack) > 0 {
+			p := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			comp = append(comp, p)
+			x, y := p%w, p/w
+			if x == 0 || y == 0 || x == w-1 || y == h-1 || head.Pix[head.PixOffset(x, y)] > 0 {
+				keep = true
+			}
+			for _, d := range [4][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+				nx, ny := x+d[0], y+d[1]
+				if nx < 0 || ny < 0 || nx >= w || ny >= h {
+					continue
+				}
+				q := ny*w + nx
+				if free[q] && !seen[q] {
+					seen[q] = true
+					stack = append(stack, q)
+				}
+			}
+		}
+		if keep || len(comp) >= w*h/400 {
+			for _, p := range comp {
+				edit[p] = true
+			}
+		}
+	}
+
+	// the jersey is one piece: specks of master residue in the backdrop are repainted
+	solid := make([]bool, w*h)
+	for i, v := range edit {
+		solid[i] = !v
+	}
+	if piece, _, n := largestBlob(solid, w, h); n > 0 {
+		for i, v := range solid {
+			if v && !piece[i] {
+				edit[i] = true
+			}
+		}
+	}
+
+	grown := dilate(edit, w, h, 2)
+	core := make([]uint8, w*h)
+	for i, v := range grown {
+		if !v {
+			core[i] = 255
+		}
+	}
+	soft := boxBlur(core, w, h, 1)
+	alpha = image.NewGray(image.Rect(0, 0, w, h))
+	for i := range alpha.Pix {
+		if core[i] == 255 { // jersey: never touched
+			continue
+		}
+		alpha.Pix[i] = 255 - soft[i]
+	}
+
+	tmpl = image.NewRGBA(plate.Bounds())
+	copy(tmpl.Pix, plate.Pix)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if head.Pix[head.PixOffset(x, y)] > 0 && near(plate.RGBAAt(x, y), sil, 1) {
+				tmpl.SetRGBA(x, y, bg)
+			}
+		}
+	}
+	return alpha, tmpl, true
+}
+
+// borderTone is the median colour of the top row of the plate: the backdrop.
+func borderTone(img *image.RGBA) color.RGBA {
+	b := img.Bounds()
+	var r, g, bl []int
+	for x := b.Min.X; x < b.Max.X; x++ {
+		for y := b.Min.Y; y < b.Min.Y+3 && y < b.Max.Y; y++ {
+			c := img.RGBAAt(x, y)
+			r, g, bl = append(r, int(c.R)), append(g, int(c.G)), append(bl, int(c.B))
+		}
+	}
+	if len(r) == 0 {
+		return studioGrey
+	}
+	sort.Ints(r)
+	sort.Ints(g)
+	sort.Ints(bl)
+	m := len(r) / 2
+	return color.RGBA{uint8(r[m]), uint8(g[m]), uint8(bl[m]), 0xFF}
+}
+
+// maskRect is the OpenAI edit mask for zone z painted at w×h: transparent where the model may paint.
+func maskRect(alpha *image.Gray, z Zone, w, h int) []byte {
+	m := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		sy := z.Y + y*z.H/h
+		for x := 0; x < w; x++ {
+			sx := z.X + x*z.W/w
+			a := uint8(255)
+			if alpha.GrayAt(sx, sy).Y >= 128 {
+				a = 0
+			}
+			m.SetNRGBA(x, y, color.NRGBA{0, 0, 0, a})
+		}
+	}
+	return encodePNG(m)
+}
+
+// stretch scales img to exactly w×h (aspect not kept).
+func stretch(img image.Image, w, h int) *image.RGBA {
+	src := toRGBA(img)
+	sw, sh := float64(src.Bounds().Dx()), float64(src.Bounds().Dy())
+	if int(sw) == w && int(sh) == h {
+		return src
+	}
+	sx, sy := sw/float64(w), sh/float64(h)
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			fx, fy := float64(x)*sx, float64(y)*sy
+			var c color.RGBA
+			if sx > 1 || sy > 1 {
+				c = boxAvg(src, fx, fy, max(sx, sy))
+			} else {
+				c = bilinear(src, fx+sx/2-0.5, fy+sy/2-0.5)
+			}
+			dst.SetRGBA(x, y, c)
+		}
+	}
+	return dst
 }

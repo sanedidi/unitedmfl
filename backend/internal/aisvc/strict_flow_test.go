@@ -188,16 +188,16 @@ func TestStrictFlow(t *testing.T) {
 		t.Fatalf("complexity: first %q, after the refusal %q", edits[1].fields["complexity"], edits[2].fields["complexity"])
 	}
 	h := edits[2]
-	side := min(et.Zone.W, 1024) / 16 * 16
+	// body scope (default): the model paints the whole frame 1:1
 	if h.fields["quality"] != "high" || h.fields["output_format"] != "jpeg" || h.images != 2 || h.fields["background"] != "" ||
-		h.fields["size"] != (func() string { s := itoa(side); return s + "x" + s })() {
+		h.fields["size"] != itoa(EtalonW)+"x"+itoa(EtalonH) {
 		t.Fatalf("head request: %+v images=%d (zone %+v)", h.fields, h.images, et.Zone)
 	}
-	if len(h.fields["prompt"]) > 900 || strings.Contains(h.fields["prompt"], "wildberries") {
+	if len(h.fields["prompt"]) > 1400 || strings.Contains(h.fields["prompt"], "wildberries") {
 		t.Fatalf("head prompt must stay short and say nothing about the kit: %d chars", len(h.fields["prompt"]))
 	}
 	mask, err := decodeNRGBA(h.mask)
-	if err != nil || mask.Bounds().Dx() != side {
+	if err != nil || mask.Bounds().Dx() != EtalonW || mask.Bounds().Dy() != EtalonH {
 		t.Fatalf("mask: %v %v", err, mask.Bounds())
 	}
 	if head.Usage.Calls != 3 || head.Usage.Output != 3700 || head.Usage.Text != 300 { // analysis + 2 pictures; the refused call costs nothing
@@ -214,9 +214,9 @@ func TestStrictFlow(t *testing.T) {
 	plate, _ := decodeRGBA(et.Plate.Data)
 	neckX0, neckX1 := EtalonW/2-EtalonW*7/100-4, EtalonW/2+EtalonW*7/100+4
 	changed := 0
-	for y := jersey.Min.Y; y < jersey.Max.Y; y++ {
-		for x := jersey.Min.X; x < jersey.Max.X; x++ {
-			if x >= neckX0 && x <= neckX1 && y < jersey.Min.Y+EtalonH*3/100+4 {
+	for y := jersey.Min.Y + 3; y < jersey.Max.Y; y++ { // the 2 px outline rim is blended
+		for x := jersey.Min.X + 3; x < jersey.Max.X-3; x++ {
+			if x >= neckX0 && x <= neckX1 && y < jersey.Min.Y+EtalonH*3/100+6 {
 				continue
 			}
 			if final.RGBAAt(x, y) != plate.RGBAAt(x, y) {

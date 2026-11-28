@@ -224,7 +224,7 @@ func (s *Server) kitQueueTeam(ctx context.Context, team int64, includeApproved b
 	if cfg, _, ok := s.kitConfig(ctx); ok && cfg.strict() {
 		team2 += ` AND kit_etalon_status='approved'`
 		if cfg.Reuse { // made from this very master and photo already: no new request, no tokens
-			cond += ` AND NOT (kit_photo_url<>'' AND kit_status IN ('review','approved') AND kit_src = (SELECT kit_etalon_url FROM teams WHERE id=$1) || '|' || photo_url)`
+			cond += ` AND NOT (kit_photo_url<>'' AND kit_status IN ('review','approved') AND kit_src = (SELECT kit_etalon_url FROM teams WHERE id=$1) || '|' || photo_url || '|v2')`
 		}
 	}
 	var total int64
@@ -581,7 +581,7 @@ func kitPersonSelect(tbl string) string {
 	}
 	return `SELECT p.id, p.full_name, ` + extra + `, p.team_id, p.photo_url, p.kit_photo_url, p.kit_approved_url, p.kit_status, p.kit_error,
 	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, coalesce(t.kit_url,'')<>'', p.kit_usage,
-	p.kit_src<>'' AND p.kit_src = coalesce(t.kit_etalon_url,'') || '|' || p.photo_url
+	p.kit_src<>'' AND p.kit_src = coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|v2'
 	FROM ` + tbl + ` p LEFT JOIN teams t ON t.id=p.team_id`
 }
 

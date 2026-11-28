@@ -274,7 +274,7 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
         ) : !ready ? (
           <div className="note-box row" style={{ gap: 10 }}><I.lock size={16} /><div><b>{tx("Etalon tasdiqlanmaguncha o‘yinchilar kiyintirilmaydi")}</b><br />{tx("Avval pasport, keyin etalon — shundan so‘ng har bir o‘yinchiga bitta so‘rov ketadi. Hozircha token sarflanmaydi.")}</div></div>
         ) : strict ? (
-          <div className="note-box">{tx("Forma barcha rasmlarda bir xil — etalondan olinadi. AI faqat bosh va bo‘yinni chizadi, shuning uchun tekshiruvda faqat yuzga qarang. Asl rasmlar saqlanadi.")}</div>
+          <div className="note-box">{tx("Forma barcha rasmlarda bir xil — etalondan olinadi. AI faqat odamni chizadi (bosh, bo‘yin, qo‘llar), shuning uchun tekshiruvda yuz, bo‘yin va qo‘llarga qarang. Asl rasmlar saqlanadi.")}</div>
         ) : (
           <div className="note-box">{tx("Forma yuklanganda barcha o‘yinchilar va murabbiylar shtabi avtomatik kiyintiriladi. Asl rasmlar saqlanadi — tasdiqlanmaguncha saytda eski rasm turadi.")}</div>
         )}
@@ -292,7 +292,7 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
         </div>
         {strict && ready && (
           <div className="token-strip">
-            <div><small>{tx("So‘rov / o‘yinchi")}</small><b>{tx("1 ta rasm")}</b><small>{tx("faqat bosh va bo‘yin")}</small></div>
+            <div><small>{tx("So‘rov / o‘yinchi")}</small><b>{tx("1 ta rasm")}</b><small>{tx("bosh, bo‘yin, qo‘llar")}</small></div>
             <div><small>{tx("O‘yinchilar · token")}</small><b>{tk.count ? fmtTokens(tk.people) : "—"}</b><small>{tk.count ? tx("{0} ta rasm · o‘rtacha {1}", tk.count, fmtTokens(Math.round(tk.people / tk.count))) : tx("hali o‘lchanmagan")}</small></div>
             <div><small>{tx("Pasport va etalon")}</small><b>{tk.team ? fmtTokens(tk.team) : "—"}</b><small>{tx("jamoaga bir marta")}</small></div>
             <div><small>{tx("Etalondan yaratilgan")}</small><b>{n.strict || 0} / {total}</b><small>{tx("o‘zgarmagani qayta yaratilmaydi")}</small></div>

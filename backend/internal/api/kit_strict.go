@@ -382,8 +382,10 @@ func (s *Server) kitProcessStrict(ctx context.Context, j kitJob) kitResult {
 	return out
 }
 
-// kitSrc identifies what a strict picture was made from: the master and the original photo.
-func kitSrc(etalon, photo string) string { return etalon + "|" + photo }
+// kitSrc identifies what a strict picture was made from: the master, the original
+// photo and the pipeline version (v2: head, neck and arms over the whole frame).
+// Pictures from an older version count as outdated and are made again.
+func kitSrc(etalon, photo string) string { return etalon + "|" + photo + "|v2" }
 
 // ---------- HTTP ----------
 
@@ -572,7 +574,7 @@ func (s *Server) kitTestHandler(w http.ResponseWriter, r *http.Request) {
 	res, err := s.DB.ExecContext(r.Context(), `UPDATE players SET kit_status='queued', kit_error='', kit_updated_at=now()
 		WHERE id IN (SELECT p.id FROM players p JOIN teams t ON t.id=p.team_id
 			WHERE p.team_id=$1 AND p.photo_url<>'' AND p.kit_status<>'running' AND t.kit_etalon_status='approved'
-			ORDER BY (p.kit_src = t.kit_etalon_url || '|' || p.photo_url), jersey_ord(p.number) NULLS LAST, p.number NULLS LAST, p.full_name LIMIT 3)`, id)
+			ORDER BY (p.kit_src = t.kit_etalon_url || '|' || p.photo_url || '|v2'), jersey_ord(p.number) NULLS LAST, p.number NULLS LAST, p.full_name LIMIT 3)`, id)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return

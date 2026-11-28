@@ -61,6 +61,7 @@ export type KitSettings = {
   shrink: boolean;
   reuse: boolean;
   retry: number;
+  scope?: "body" | "head";
 };
 
 export type AiImage = { url: string; mime: string; width: number; height: number };

@@ -391,6 +391,16 @@ Head upright, facing the camera straight on, eyes into the lens, centred on the 
 Soft even frontal studio light; keep the plain background of Image 1.
 Paint only inside the masked area. Do not change the jersey, its logos or anything else. Photorealistic photo.`
 
+const bodyPrompt = `Image 1 is a studio photo template: a football jersey on an invisible body against a plain light grey background. Image 2 is a reference photo of a real person.
+Turn Image 1 into a natural chest-up photo of the person from Image 2 wearing this jersey, like an official team roster photo taken in a studio:
+- head and face exactly as in Image 2: identical facial features, hair, facial hair, skin tone and age; natural skin texture; no retouching, no beautifying;
+- the neck comes out of the collar with natural width and shape (throat, collarbone line); the head is life-size and in natural proportion to these shoulders;
+- both bare arms come out of the sleeves and hang relaxed along the body, same skin tone as the face;
+- head upright, facing the camera, eyes into the lens, calm natural expression;
+- one consistent soft frontal studio light on the face, neck, arms and jersey — the face must not look pasted in;
+- keep the plain light grey background of Image 1.
+Paint only the masked area. The jersey, its fabric pattern and every logo stay exactly as in Image 1. Photorealistic photograph.`
+
 // faceCrop cuts the person out of the photo: head, neck and the top of the shoulders.
 func faceCrop(img *image.RGBA, f facedet.Face) *image.RGBA {
 	side := f.Size * 27 / 10
@@ -472,7 +482,18 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 	if len(faces) == 1 && k.Shrink {
 		person = fitWithin(faceCrop(photo, faces[0]), 768)
 	}
-	prompt := headPrompt
+	// body: the model paints head, neck, arms and backdrop over the whole frame;
+	// head: only the square around the head (earlier behaviour)
+	body := k.Scope != "head"
+	paint, palpha, src, prompt := z, alpha, plate, headPrompt
+	if body {
+		if ba, t, ok := bodyAlpha(plate, alpha); ok {
+			palpha, paint, src, prompt = ba, Zone{W: plate.Bounds().Dx(), H: plate.Bounds().Dy()}, t, bodyPrompt
+		} else {
+			body = false
+			res.Warnings = append(res.Warnings, "Etalon foni tekis emas — faqat bosh zonasi chizildi")
+		}
+	}
 	if hint != "" && len(faces) != 1 {
 		prompt += "\nSeveral people are in Image 2: use ONLY the person described as: " + hint + "."
 	}
@@ -487,16 +508,25 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 			return HeadResult{}, err
 		}
 		model := st.ImageModel[name]
-		size := min(z.W, 1024) / 16 * 16 // GPT Image 2+ paints the zone 1:1 (up to 1024 px)
-		if name != "openai" || strings.HasPrefix(model, "gpt-image-1") || strings.HasPrefix(model, "chatgpt-image") {
-			size = 1024
+		old := name != "openai" || strings.HasPrefix(model, "gpt-image-1") || strings.HasPrefix(model, "chatgpt-image")
+		var w, h int
+		switch {
+		case body && old:
+			w, h = 1024, 1536
+		case body: // GPT Image 2+ paints the frame 1:1 (sides are multiples of 16)
+			w, h = paint.W/16*16, paint.H/16*16
+		case old:
+			w, h = 1024, 1024
+		default:
+			w = min(z.W, 1024) / 16 * 16
+			h = w
 		}
-		tmpl := cropRGBA(plate, z.rect())
-		if size != z.W {
-			tmpl = coverResize(tmpl, size, size)
+		tmpl := cropRGBA(src, paint.rect())
+		if w != paint.W || h != paint.H {
+			tmpl = stretch(tmpl, w, h)
 		}
-		job := ImageJob{Model: model, Prompt: prompt, W: size, H: size, N: 1, Quality: k.HeadQuality, Complexity: complexity, OutputFormat: "jpeg",
-			Moderation: st.Moderation, People: st.People, Mask: maskPNG(alpha, z, size),
+		job := ImageJob{Model: model, Prompt: prompt, W: w, H: h, N: 1, Quality: k.HeadQuality, Complexity: complexity, OutputFormat: "jpeg",
+			Moderation: st.Moderation, People: st.People, Mask: maskRect(palpha, paint, w, h),
 			Refs: []Ref{{Label: "template", Mime: "image/png", Data: encodePNG(tmpl)}, {Label: "person", Mime: "image/jpeg", Data: encodeJPEG(person, 92)}}}
 		var final *image.RGBA
 		for attempt := 0; attempt <= k.Retry; attempt++ {
@@ -508,7 +538,7 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 			if gen, err = decodeRGBA(raw[0]); err != nil {
 				break
 			}
-			final = composite(plate, alpha, z, gen)
+			final = composite(plate, palpha, paint, gen)
 			if faceOK(final, z) {
 				break
 			}

@@ -562,4 +562,6 @@ var ruMessages = map[string]string{
 	"Rasm va tasdiqlangan etalon kerak": "Нужны фото и утверждённый эталон",
 	"etalon maskasini o‘qib bo‘lmadi": "не удалось прочитать маску эталона",
 	"etalon zonasi noto‘g‘ri — etalonni qayta yarating": "зона эталона неверная — создайте эталон заново",
+	"Etalon foni tekis emas — faqat bosh zonasi chizildi": "Фон эталона неоднородный — нарисована только зона головы",
+	"body yoki head": "body или head",
 }

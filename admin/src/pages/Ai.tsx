@@ -485,7 +485,7 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
       <div className="card-head"><h3>{tx("Forma kiyintirish (o‘yinchilar)")}</h3><span className="muted small">{tx("Jamoa formasi → o‘yinchi rasmlari")}</span></div>
       <div className="card-pad stack" style={{ gap: 16 }}>
         <Field label={tx("Rejim")} hint={strict
-          ? tx("Forma bir marta etalonga aylanadi va admin uni tasdiqlaydi. AI har bir o‘yinchi uchun faqat bosh va bo‘yinni chizadi — forma va homiy logotiplari o‘zgarmaydi.")
+          ? tx("Forma bir marta etalonga aylanadi va admin uni tasdiqlaydi. AI har bir o‘yinchi uchun odamni chizadi — bosh, bo‘yin va qo‘llar; forma va homiy logotiplari o‘zgarmaydi.")
           : tx("Eski usul: AI butun rasmni (formani ham) har bir o‘yinchi uchun qaytadan chizadi — logotiplar rasmdan rasmga farq qilishi mumkin.")} error={err["kit.mode"]}>
           <div className="seg seg-wide">
             <button type="button" aria-pressed={strict} onClick={() => set({ mode: "strict" })}>{tx("Qat‘iy — etalon + bosh")}</button>
@@ -499,7 +499,7 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
               <div role="row"><b>{tx("1 · Forma pasporti")}</b><span>{tx("matn modeli (ko‘rish)")}</span><span>—</span><span>{tx("jamoaga 1 marta")}</span><span>2</span></div>
               <div role="row"><b>{tx("2 · Etalon")}</b><span>{tx("rasm modeli")}</span><span>{kit.etalon_quality}</span><span>{tx("jamoaga 1 marta")}</span><span>1</span></div>
               <div role="row"><b>{tx("3 · Yuzni topish")}</b><span>{tx("serverda, AI’siz")}</span><span>—</span><span>{tx("har o‘yinchi")}</span><span>0</span></div>
-              <div role="row"><b>{tx("4 · Bosh va bo‘yin")}</b><span>{tx("rasm modeli")}</span><span>{kit.head_quality}</span><span>{tx("har o‘yinchi")}</span><span>1</span></div>
+              <div role="row"><b>{tx("4 · Bosh, bo‘yin, qo‘llar")}</b><span>{tx("rasm modeli")}</span><span>{kit.head_quality}</span><span>{tx("har o‘yinchi")}</span><span>1</span></div>
               <div role="row"><b>{tx("5 · Yig‘ish va tekshirish")}</b><span>{tx("serverda, AI’siz")}</span><span>—</span><span>{tx("har o‘yinchi")}</span><span>0</span></div>
             </div>
             <div className="form-grid">
