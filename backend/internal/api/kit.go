@@ -44,7 +44,14 @@ type kitSettings struct {
 	AutoOnPlayer bool   `json:"auto_on_player"`
 	Describe     bool   `json:"describe"`
 	Quality      string `json:"quality"`
+	// strict mode (kit_strict.go)
+	Mode          string `json:"mode"` // strict | free
+	HeadQuality   string `json:"head_quality"`
+	EtalonQuality string `json:"etalon_quality"`
+	Reuse         bool   `json:"reuse"`
 }
+
+func (k kitSettings) strict() bool { return k.Mode == "strict" }
 
 type kitWorker struct {
 	wake    chan struct{}
@@ -117,7 +124,8 @@ func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 	if kit == str(old, "kit_url") {
 		return
 	}
-	if kit == "" { // kit removed: stop pending work, keep approved pictures until changed
+	s.kitResetStrict(context.Background(), id) // passport and master belong to the previous photo
+	if kit == "" {                             // kit removed: stop pending work, keep approved pictures until changed
 		s.kit.cancel(s.kitStopTeam(context.Background(), id))
 		return
 	}
@@ -127,6 +135,16 @@ func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 		defer cancel()
 		cfg, _, ok := s.kitConfig(ctx)
 		if !ok {
+			return
+		}
+		if cfg.strict() {
+			// nobody is dressed until the admin approves the master; the passport is two cheap text calls
+			s.kit.cancel(s.kitStopTeam(ctx, id))
+			if cfg.AutoOnKit {
+				if err := s.kitPassportBuild(ctx, id); err != nil {
+					slog.Warn("kit passport failed", "team", id, "err", err)
+				}
+			}
 			return
 		}
 		if cfg.Describe && !descEdited {
@@ -173,8 +191,12 @@ func kitPhotoChanged(tbl string) func(s *Server, id int64, old, cur map[string]a
 			if !ok || !cfg.AutoOnPlayer {
 				return
 			}
+			ready := ``
+			if cfg.strict() {
+				ready = ` AND t.kit_etalon_status='approved'`
+			}
 			res, err := s.DB.ExecContext(ctx, `UPDATE `+tbl+` p SET kit_status='queued', kit_updated_at=now()
-				FROM teams t WHERE p.id=$1 AND t.id=p.team_id AND t.kit_url<>'' AND p.photo_url<>''`, id)
+				FROM teams t WHERE p.id=$1 AND t.id=p.team_id AND t.kit_url<>'' AND p.photo_url<>''`+ready, id)
 			if err == nil {
 				if n, _ := res.RowsAffected(); n > 0 {
 					s.kit.kick()
@@ -198,10 +220,17 @@ func (s *Server) kitQueueTeam(ctx context.Context, team int64, includeApproved b
 	if includeApproved {
 		cond = `AND kit_status <> 'running'`
 	}
+	team2 := `kit_url<>''`
+	if cfg, _, ok := s.kitConfig(ctx); ok && cfg.strict() {
+		team2 += ` AND kit_etalon_status='approved'`
+		if cfg.Reuse { // made from this very master and photo already: no new request, no tokens
+			cond += ` AND NOT (kit_photo_url<>'' AND kit_status IN ('review','approved') AND kit_src = (SELECT kit_etalon_url FROM teams WHERE id=$1) || '|' || photo_url)`
+		}
+	}
 	var total int64
 	for _, tbl := range kitTables {
 		res, err := s.DB.ExecContext(ctx, `UPDATE `+tbl+` SET kit_status = CASE WHEN photo_url='' THEN 'skipped' ELSE 'queued' END,
-			kit_error='', kit_updated_at=now() WHERE team_id=$1 AND EXISTS (SELECT 1 FROM teams WHERE id=$1 AND kit_url<>'') `+cond, team)
+			kit_error='', kit_updated_at=now() WHERE team_id=$1 AND EXISTS (SELECT 1 FROM teams WHERE id=$1 AND `+team2+`) `+cond, team)
 		if err != nil {
 			return total, err
 		}
@@ -268,7 +297,7 @@ const kitDescVersion = 2
 // redescribeOldKits refreshes kit descriptions written by an older version.
 func (s *Server) redescribeOldKits(ctx context.Context) {
 	cfg, _, ok := s.kitConfig(ctx)
-	if !ok || !cfg.Describe {
+	if !ok || !cfg.Describe || cfg.strict() { // strict mode has the passport instead of the description
 		return
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM teams WHERE kit_url<>'' AND kit_desc_version < $1`, kitDescVersion)
@@ -368,6 +397,18 @@ type kitJob struct {
 	team, kitURL, description string
 	number, numberStyle       string
 	kitHasNumber              bool
+	// strict mode: the team's master
+	etalonURL, etalonAlpha, etalonStatus string
+	etalonZone                           []byte
+}
+
+// kitResult is what one processed person is saved with.
+type kitResult struct {
+	status, url, errMsg string
+	analysis            json.RawMessage
+	model               string
+	usage               json.RawMessage // tokens of this generation (strict mode)
+	src                 string          // master + photo the picture was made from (strict mode)
 }
 
 // kitClaim takes the oldest queued person of one table.
@@ -381,8 +422,10 @@ func (s *Server) kitClaim(ctx context.Context, tbl string) (kitJob, error) {
 		FROM teams t
 		WHERE p.id = (SELECT id FROM `+tbl+` WHERE kit_status='queued' ORDER BY kit_updated_at NULLS FIRST, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		  AND t.id = p.team_id
-		RETURNING p.id, p.full_name, `+role+`, `+number+`, p.photo_url, p.kit_hint, t.name, t.kit_url, t.kit_description, t.kit_has_number, t.kit_number_style`).
-		Scan(&j.id, &j.name, &j.role, &j.number, &j.photo, &j.hint, &j.team, &j.kitURL, &j.description, &j.kitHasNumber, &j.numberStyle)
+		RETURNING p.id, p.full_name, `+role+`, `+number+`, p.photo_url, p.kit_hint, t.name, t.kit_url, t.kit_description, t.kit_has_number, t.kit_number_style,
+			t.kit_etalon_url, t.kit_etalon_alpha_url, t.kit_etalon_status, coalesce(t.kit_etalon_zone, 'null'::jsonb)`).
+		Scan(&j.id, &j.name, &j.role, &j.number, &j.photo, &j.hint, &j.team, &j.kitURL, &j.description, &j.kitHasNumber, &j.numberStyle,
+			&j.etalonURL, &j.etalonAlpha, &j.etalonStatus, &j.etalonZone)
 	return j, err
 }
 
@@ -416,14 +459,19 @@ func (s *Server) kitNext(ctx context.Context) bool {
 	jctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	s.kit.set(key, cancel)
 	defer func() { cancel(); s.kit.set(key, nil) }()
-	status, url, errMsg, analysis, model := s.kitProcess(jctx, j)
+	var res kitResult
+	if cfg, _, ok := s.kitConfig(jctx); ok && cfg.strict() {
+		res = s.kitProcessStrict(jctx, j)
+	} else {
+		res.status, res.url, res.errMsg, res.analysis, res.model = s.kitProcess(jctx, j)
+	}
 	if errors.Is(jctx.Err(), context.DeadlineExceeded) {
-		status, errMsg = "error", "Vaqt tugadi — qayta urinib ko‘ring"
+		res.status, res.errMsg = "error", "Vaqt tugadi — qayta urinib ko‘ring"
 	}
 	// a stop by the admin already set «cancelled»: the running-only update below leaves it
 	_, err := s.DB.ExecContext(ctx, `UPDATE `+j.tbl+` SET kit_status=$2, kit_photo_url=CASE WHEN $3<>'' THEN $3 ELSE kit_photo_url END,
-		kit_error=$4, kit_analysis=$5, kit_model=$6, kit_updated_at=now()
-		WHERE id=$1 AND kit_status='running' AND photo_url=$7`, j.id, status, url, errMsg, nullJSON(analysis), model, j.photo)
+		kit_error=$4, kit_analysis=$5, kit_model=$6, kit_usage=$8, kit_src=CASE WHEN $3<>'' THEN $9 ELSE kit_src END, kit_updated_at=now()
+		WHERE id=$1 AND kit_status='running' AND photo_url=$7`, j.id, res.status, res.url, res.errMsg, nullJSON(res.analysis), res.model, j.photo, nullJSON(res.usage), res.src)
 	if err != nil {
 		slog.Warn("kit save failed", "table", j.tbl, "id", j.id, "err", err)
 	}
@@ -522,6 +570,8 @@ type kitPerson struct {
 	Model       string          `json:"kit_model"`
 	UpdatedAt   *time.Time      `json:"kit_updated_at"`
 	TeamKit     bool            `json:"team_has_kit"`
+	Usage       json.RawMessage `json:"kit_usage"`  // tokens of the last generation (strict mode)
+	Strict      bool            `json:"kit_strict"` // made from the team's current master
 }
 
 func kitPersonSelect(tbl string) string {
@@ -530,7 +580,8 @@ func kitPersonSelect(tbl string) string {
 		extra = `NULL::text, p.role`
 	}
 	return `SELECT p.id, p.full_name, ` + extra + `, p.team_id, p.photo_url, p.kit_photo_url, p.kit_approved_url, p.kit_status, p.kit_error,
-	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, coalesce(t.kit_url,'')<>''
+	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, coalesce(t.kit_url,'')<>'', p.kit_usage,
+	p.kit_src<>'' AND p.kit_src = coalesce(t.kit_etalon_url,'') || '|' || p.photo_url
 	FROM ` + tbl + ` p LEFT JOIN teams t ON t.id=p.team_id`
 }
 
@@ -542,7 +593,11 @@ func scanKitPerson(tbl string, row interface{ Scan(...any) error }) (kitPerson, 
 	var team sql.NullInt64
 	var analysis []byte
 	var upd sql.NullTime
-	err := row.Scan(&p.ID, &p.FullName, &p.Number, &p.Role, &team, &p.PhotoURL, &p.KitPhotoURL, &p.ApprovedURL, &p.Status, &p.Error, &p.Hint, &analysis, &p.Model, &upd, &p.TeamKit)
+	var usage []byte
+	err := row.Scan(&p.ID, &p.FullName, &p.Number, &p.Role, &team, &p.PhotoURL, &p.KitPhotoURL, &p.ApprovedURL, &p.Status, &p.Error, &p.Hint, &analysis, &p.Model, &upd, &p.TeamKit, &usage, &p.Strict)
+	if len(usage) > 0 {
+		p.Usage = usage
+	}
 	if team.Valid {
 		p.TeamID = &team.Int64
 	}
@@ -561,6 +616,7 @@ func (s *Server) mountKits(r chi.Router) {
 	r.Post("/teams/{id}/kit/run", s.kitTeamAction("run"))
 	r.Post("/teams/{id}/kit/stop", s.kitTeamAction("stop"))
 	r.Post("/teams/{id}/kit/approve", s.kitTeamAction("approve"))
+	s.mountKitStrict(r)
 	r.Get("/players/{id}/kit", s.kitPersonView(tPlayers))
 	r.Post("/players/{id}/kit/{action}", s.kitPersonAction(tPlayers))
 	r.Get("/team-staff/{id}/kit", s.kitPersonView(tStaff))
@@ -602,9 +658,25 @@ func (s *Server) kitTeamView(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"kit_description"`
 		HasNumber   bool   `json:"kit_has_number"`
 		NumberStyle string `json:"kit_number_style"`
+		// strict mode
+		UprightURL     string          `json:"kit_upright_url"`
+		Passport       json.RawMessage `json:"kit_passport"`
+		PassportStatus string          `json:"kit_passport_status"`
+		PassportError  string          `json:"kit_passport_error"`
+		EtalonURL      string          `json:"kit_etalon_url"`
+		EtalonStatus   string          `json:"kit_etalon_status"`
+		EtalonError    string          `json:"kit_etalon_error"`
+		EtalonMeta     json.RawMessage `json:"kit_etalon_meta"`
+		EtalonZone     json.RawMessage `json:"kit_etalon_zone"`
+		Usage          json.RawMessage `json:"kit_usage"`
 	}
-	err = s.DB.QueryRowContext(r.Context(), `SELECT id, name, kit_url, kit_description, kit_has_number, kit_number_style FROM teams WHERE id=$1`, id).
-		Scan(&team.ID, &team.Name, &team.KitURL, &team.Description, &team.HasNumber, &team.NumberStyle)
+	var passport, meta, zone, usage []byte
+	err = s.DB.QueryRowContext(r.Context(), `SELECT id, name, kit_url, kit_description, kit_has_number, kit_number_style,
+		kit_upright_url, kit_passport, kit_passport_status, kit_passport_error, kit_etalon_url, kit_etalon_status, kit_etalon_error, kit_etalon_meta, kit_etalon_zone, kit_usage
+		FROM teams WHERE id=$1`, id).
+		Scan(&team.ID, &team.Name, &team.KitURL, &team.Description, &team.HasNumber, &team.NumberStyle,
+			&team.UprightURL, &passport, &team.PassportStatus, &team.PassportError, &team.EtalonURL, &team.EtalonStatus, &team.EtalonError, &meta, &zone, &usage)
+	team.Passport, team.EtalonMeta, team.EtalonZone, team.Usage = nullRaw(passport), nullRaw(meta), nullRaw(zone), nullRaw(usage)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.Fail(w, r, httpx.ErrNotFound)
 		return
@@ -635,9 +707,42 @@ func (s *Server) kitTeamView(w http.ResponseWriter, r *http.Request) {
 			counts["on_site"]++
 		}
 	}
+	// tokens: what the people's current pictures cost, plus passport and master
+	var tokens struct {
+		People int `json:"people"` // total tokens of the people's last generations
+		Count  int `json:"count"`  // how many of them have usage data
+		Team   int `json:"team"`   // passport + master
+	}
+	for _, p := range append(append([]kitPerson{}, players...), staff...) {
+		var u aiUsage
+		if len(p.Usage) > 0 && json.Unmarshal(p.Usage, &u) == nil && u.Calls > 0 {
+			tokens.People += u.Total
+			tokens.Count++
+		}
+		if p.Strict {
+			counts["strict"]++
+		}
+	}
+	var tu aiUsage
+	if json.Unmarshal(usage, &tu) == nil {
+		tokens.Team = tu.Total
+	}
+	var open struct {
+		Files   int `json:"files"`
+		Answers int `json:"answers"`
+	}
+	var pp kitPassport
+	if len(passport) > 0 && json.Unmarshal(passport, &pp) == nil {
+		open.Files, open.Answers = pp.open()
+	}
 	cfg, model, ok := s.kitConfig(r.Context())
-	httpx.JSON(w, http.StatusOK, map[string]any{"team": team, "players": players, "staff": staff, "counts": counts,
-		"ai": map[string]any{"on": ok, "model": model, "quality": cfg.Quality, "auto_on_kit": cfg.AutoOnKit, "auto_on_player": cfg.AutoOnPlayer}})
+	mode := cfg.Mode
+	if mode == "" {
+		mode = "free"
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"team": team, "players": players, "staff": staff, "counts": counts, "tokens": tokens, "open": open,
+		"ai": map[string]any{"on": ok, "model": model, "quality": cfg.Quality, "auto_on_kit": cfg.AutoOnKit, "auto_on_player": cfg.AutoOnPlayer,
+			"mode": mode, "head_quality": cfg.HeadQuality, "etalon_quality": cfg.EtalonQuality}})
 }
 
 func (s *Server) kitTeamDescribe(w http.ResponseWriter, r *http.Request) {
@@ -676,6 +781,14 @@ func (s *Server) kitTeamAction(action string) http.HandlerFunc {
 			if kit == "" {
 				httpx.Fail(w, r, httpx.Validation(map[string]any{"kit_url": "Avval forma rasmini yuklang va saqlang"}))
 				return
+			}
+			if cfg, _, ok := s.kitConfig(r.Context()); ok && cfg.strict() {
+				var st string
+				_ = s.DB.QueryRowContext(r.Context(), `SELECT kit_etalon_status FROM teams WHERE id=$1`, id).Scan(&st)
+				if st != "approved" {
+					httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "no_etalon", "Avval forma etalonini tasdiqlang"))
+					return
+				}
 			}
 			n, err = s.kitQueueTeam(r.Context(), id, true)
 		case "stop":
@@ -805,4 +918,12 @@ func (s *Server) kitPersonAction(tbl string) http.HandlerFunc {
 		}
 		httpx.JSON(w, http.StatusOK, p)
 	}
+}
+
+// nullRaw makes an empty JSONB column a JSON null.
+func nullRaw(b []byte) json.RawMessage {
+	if len(b) == 0 {
+		return json.RawMessage("null")
+	}
+	return b
 }

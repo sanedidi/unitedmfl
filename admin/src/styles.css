@@ -1467,3 +1467,47 @@ a.alert { text-decoration: none; }
   .mr-q-team, .mr-q-task, .mr-q-checks { width: auto; }
   .mr-anchor { gap: 16px; }
 }
+
+/* ---- strict kit mode: passport, master, tokens ---- */
+.kp-list { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.kp-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--n-100); background: var(--bg-surface); min-width: 0; }
+.kp-row:last-child { border-bottom: 0; }
+.kp-row.off .kp-text { opacity: .55; text-decoration: line-through; }
+.kp-num { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--bg-inverse); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.kp-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kp-text b { font-size: 14px; font-weight: 500; }
+.kp-text small { font-size: 12px; }
+.kp-text .input-sm { flex: 1 1 0; min-width: 0; }
+.kp-edit { margin-left: 6px; font-size: 12px; opacity: .6; }
+.kp-edit:hover { opacity: 1; }
+.kp-act { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 190px; }
+.kp-file { display: inline-flex; align-items: center; gap: 6px; max-width: 230px; padding: 3px 8px 3px 3px; border-radius: 6px; background: var(--n-50); font-size: 12px; font-weight: 600; }
+.kp-file img { width: 24px; height: 24px; object-fit: contain; border-radius: 3px; background: repeating-conic-gradient(var(--n-200) 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
+.kp-file a { color: inherit; text-decoration: none; min-width: 0; }
+.kp-sep { height: 1px; background: var(--border); }
+.etalon-compare { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 260px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.etalon-compare figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.etalon-compare figcaption { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.etalon-compare img { display: block; width: 100%; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--n-25); }
+.etalon-check { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.etalon-check li { display: flex; gap: 8px; align-items: baseline; }
+.etalon-check .etalon-zone { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px; margin-top: 4px; border-radius: var(--r-md); background: var(--n-50); }
+.etalon-thumb { flex: 0 0 84px; }
+.etalon-thumb img { display: block; width: 84px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+.token-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.token-strip > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-right: 1px solid var(--n-100); min-width: 0; }
+.token-strip > div:last-child { border-right: 0; }
+.token-strip small { font-size: 12px; color: var(--text-muted); }
+.token-strip b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.steps-table { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; font-size: 13px; }
+.steps-table > div { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 64px minmax(0, 1fr) 56px; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--n-100); align-items: center; color: var(--text-2); }
+.steps-table > div:last-child { border-bottom: 0; }
+.steps-table > div b { font-weight: 500; color: var(--text); }
+.steps-table > .head { background: var(--n-50); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+@media (max-width: 900px) {
+  .etalon-compare { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .etalon-compare .etalon-check { grid-column: 1 / -1; margin-top: 0; }
+  .token-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kp-row { flex-wrap: wrap; }
+  .kp-act { min-width: 0; flex: 1 1 100%; justify-content: flex-start; padding-left: 34px; }
+}

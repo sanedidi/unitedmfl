@@ -53,6 +53,14 @@ export type KitSettings = {
   framing: "auto" | "keep" | "head_shoulders";
   pose: "front" | "keep";
   prompt: string;
+  /** strict: one approved kit master + head only; free: the whole picture is generated */
+  mode: "strict" | "free";
+  head_quality: "medium" | "high" | "xhigh" | "max";
+  etalon_quality: "high" | "xhigh" | "max";
+  complexity: "low" | "medium" | "high" | "auto";
+  shrink: boolean;
+  reuse: boolean;
+  retry: number;
 };
 
 export type AiImage = { url: string; mime: string; width: number; height: number };

@@ -33,14 +33,53 @@ export type KitPlayer = {
   kit_model: string;
   kit_updated_at: string | null;
   team_has_kit: boolean;
+  kit_usage: KitUsage | null;
+  /** made from the team's current kit master (strict mode) */
+  kit_strict: boolean;
 };
 
+/** Provider tokens of one operation, as the provider reported them. */
+export type KitUsage = { calls: number; input_tokens: number; output_tokens: number; total_tokens: number; text_tokens: number; image_tokens: number };
+
+/** One thing printed on (or lying on) the kit, from the kit passport. */
+export type KitElement = {
+  id: number;
+  kind: "crest" | "league" | "sponsor" | "patch" | "brand" | "number" | "other";
+  text: string;
+  place: string;
+  readable: "yes" | "partial" | "no";
+  cut_off: boolean;
+  foreign: boolean;
+  note: string;
+  logo_url: string;
+  decision: "" | "remove" | "keep";
+};
+
+export type KitPassport = { rotation: number; base: string; elements: KitElement[]; issues: string[]; number_visible: boolean; number_style: string; model: string; at: string };
+
+export type KitEtalonMeta = { model?: string; quality?: string; exact?: boolean; ms?: number; usage?: KitUsage; created_at?: string; approved_by?: string; approved_at?: string };
+
 export type TeamKit = {
-  team: { id: number; name: string; kit_url: string; kit_description: string; kit_has_number: boolean; kit_number_style: string };
+  team: {
+    id: number; name: string; kit_url: string; kit_description: string; kit_has_number: boolean; kit_number_style: string;
+    kit_upright_url: string;
+    kit_passport: KitPassport | null;
+    kit_passport_status: "" | "running" | "ready" | "error";
+    kit_passport_error: string;
+    kit_etalon_url: string;
+    kit_etalon_status: "" | "running" | "draft" | "approved" | "error";
+    kit_etalon_error: string;
+    kit_etalon_meta: KitEtalonMeta | null;
+    kit_usage: KitUsage | null;
+  };
   players: KitPlayer[];
   staff: KitPlayer[];
-  counts: Partial<Record<KitStatus | "on_site" | "no_number", number>>;
-  ai: { on: boolean; model: string; quality: string; auto_on_kit: boolean; auto_on_player: boolean };
+  counts: Partial<Record<KitStatus | "on_site" | "no_number" | "strict", number>>;
+  /** people: tokens of the people's last generations (count of them); team: passport + master */
+  tokens: { people: number; count: number; team: number };
+  /** what still keeps the passport open */
+  open: { files: number; answers: number };
+  ai: { on: boolean; model: string; quality: string; auto_on_kit: boolean; auto_on_player: boolean; mode: "strict" | "free"; head_quality: string; etalon_quality: string };
 };
 
 export const kitApi = {
@@ -51,6 +90,11 @@ export const kitApi = {
   run: (id: number) => api.post<{ players: number }>(`/admin/teams/${id}/kit/run`),
   stop: (id: number) => api.post<{ players: number }>(`/admin/teams/${id}/kit/stop`),
   approveAll: (id: number) => api.post<{ players: number }>(`/admin/teams/${id}/kit/approve`),
+  // strict mode: passport → master → three players first
+  passport: (id: number) => api.post<TeamKit>(`/admin/teams/${id}/kit/passport`),
+  element: (id: number, el: number, body: { logo_url?: string; decision?: KitElement["decision"]; text?: string }) => api.patch<TeamKit>(`/admin/teams/${id}/kit/passport/${el}`, body),
+  etalon: (id: number, action: "" | "approve" | "discard" = "") => api.post<TeamKit>(`/admin/teams/${id}/kit/etalon${action ? "/" + action : ""}`),
+  test: (id: number) => api.post<{ players: number }>(`/admin/teams/${id}/kit/test`),
   player: (id: number) => api.get<KitPlayer>(`/admin/players/${id}/kit`),
   act: (id: number, action: "approve" | "reject" | "revert" | "regenerate", hint?: string, kind: KitPlayer["kind"] = "player") =>
     api.post<KitPlayer>(`/admin/${kind === "staff" ? "team-staff" : "players"}/${id}/kit/${action}`, hint ? { hint } : undefined),
@@ -62,6 +106,25 @@ export const STAFF_ROLES: Record<string, string> = {
 };
 
 export const busyStatus = (s: KitStatus) => s === "queued" || s === "running";
+
+/** The element belongs on the kit master. */
+export const elOnKit = (e: KitElement) => !e.foreign || e.decision === "keep";
+/** The photo does not show it well enough and no file was given yet. */
+export const elNeedsFile = (e: KitElement) => elOnKit(e) && (e.readable !== "yes" || e.cut_off) && !e.logo_url && e.kind !== "number";
+/** Something lies on the kit and the admin has not said whether it belongs to it. */
+export const elNeedsAnswer = (e: KitElement) => e.foreign && !e.decision;
+
+export const elKind = (k: string): string => ({
+  crest: tx("Jamoa gerbi"), league: tx("Liga nishoni"), sponsor: tx("Homiy logotipi"), patch: tx("Yeng yamog‘i"),
+  brand: tx("Ishlab chiqaruvchi belgisi"), number: tx("O‘yinchi raqami"), other: tx("Element"),
+} as Record<string, string>)[k] || tx("Element");
+
+export const elPlace = (p: string): string => ({
+  chest_left: tx("Ko‘krak · chapda"), chest_center: tx("Ko‘krak · markazda"), chest_right: tx("Ko‘krak · o‘ngda"), chest_middle: tx("Ko‘krak o‘rtasi · butun eniga"),
+  belly: tx("Ko‘krakdan pastda"), sleeve_left: tx("Chap yeng (qaraganda)"), sleeve_right: tx("O‘ng yeng (qaraganda)"), collar: tx("Yoqa yonida"), other: tx("Boshqa joyda"),
+} as Record<string, string>)[p] || p;
+
+export const fmtTokens = (n: number) => n.toLocaleString("ru-RU").replace(/,/g, " ");
 
 /** Plain-language lines for the analysis box. */
 export function analysisLines(a: KitAnalysis | null | undefined): string[] {

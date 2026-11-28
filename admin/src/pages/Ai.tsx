@@ -465,7 +465,16 @@ function History() {
 /* ---------- Kit try-on settings ---------- */
 function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: Record<string, string>; onChange: (k: AiSettings["kit"]) => void }) {
   const set = (patch: Partial<AiSettings["kit"]>) => onChange({ ...kit, ...patch });
-  const toggles: [keyof AiSettings["kit"], string, string][] = [
+  const strict = kit.mode !== "free";
+  const strictToggles: [keyof AiSettings["kit"], string, string][] = [
+    ["shrink", tx("Kirish rasmlarini kichraytirish"), tx("Modelga butun rasm emas, yuz qirqimi (768 px gacha) yuboriladi")],
+    ["reuse", tx("O‘zgarmagan rasmni qayta yaratmaslik"), tx("Rasm ham, etalon ham o‘zgarmagan bo‘lsa «Hammasini kiyintirish» so‘rov yubormaydi")],
+  ];
+  const toggles: [keyof AiSettings["kit"], string, string][] = strict ? [
+    ["auto_on_kit", tx("Forma yuklanganda pasportni avtomatik tuzish"), tx("2 ta matn so‘rovi; rasm yaratilmaydi. Etalonni admin o‘zi yaratadi va tasdiqlaydi")],
+    ["auto_on_player", tx("Yangi o‘yinchi va murabbiy rasmiga avtomatik"), tx("Etalon tasdiqlangan bo‘lsa, rasm yuklanganda darhol yaratiladi")],
+    ["analyze", tx("Yuz topilmasa — AI tahlili"), tx("Odatda yuz serverda topiladi (0 token). Afisha yoki nostandart rasmda bitta matn so‘rovi yuboriladi")],
+  ] : [
     ["auto_on_kit", tx("Forma yuklanganda avtomatik kiyintirish"), tx("Jamoadagi barcha rasmli o‘yinchilar va murabbiylar navbatga qo‘yiladi")],
     ["auto_on_player", tx("Yangi o‘yinchi va murabbiy rasmiga avtomatik"), tx("Rasm yuklanganda jamoa formasi bilan yaratiladi")],
     ["describe", tx("Forma tavsifini AI tuzadi"), tx("Forma rasmidan matn tavsif — promptdagi {forma_tavsifi}")],
@@ -475,12 +484,62 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
     <div className="card">
       <div className="card-head"><h3>{tx("Forma kiyintirish (o‘yinchilar)")}</h3><span className="muted small">{tx("Jamoa formasi → o‘yinchi rasmlari")}</span></div>
       <div className="card-pad stack" style={{ gap: 16 }}>
+        <Field label={tx("Rejim")} hint={strict
+          ? tx("Forma bir marta etalonga aylanadi va admin uni tasdiqlaydi. AI har bir o‘yinchi uchun faqat bosh va bo‘yinni chizadi — forma va homiy logotiplari o‘zgarmaydi.")
+          : tx("Eski usul: AI butun rasmni (formani ham) har bir o‘yinchi uchun qaytadan chizadi — logotiplar rasmdan rasmga farq qilishi mumkin.")} error={err["kit.mode"]}>
+          <div className="seg seg-wide">
+            <button type="button" aria-pressed={strict} onClick={() => set({ mode: "strict" })}>{tx("Qat‘iy — etalon + bosh")}</button>
+            <button type="button" aria-pressed={!strict} onClick={() => set({ mode: "free" })}>{tx("Erkin — to‘liq generatsiya")}</button>
+          </div>
+        </Field>
+        {strict && (
+          <>
+            <div className="steps-table" role="table">
+              <div role="row" className="head"><span>{tx("Qadam")}</span><span>{tx("Nima ishlaydi")}</span><span>{tx("Sifat")}</span><span>{tx("Qachon")}</span><span>{tx("So‘rov")}</span></div>
+              <div role="row"><b>{tx("1 · Forma pasporti")}</b><span>{tx("matn modeli (ko‘rish)")}</span><span>—</span><span>{tx("jamoaga 1 marta")}</span><span>2</span></div>
+              <div role="row"><b>{tx("2 · Etalon")}</b><span>{tx("rasm modeli")}</span><span>{kit.etalon_quality}</span><span>{tx("jamoaga 1 marta")}</span><span>1</span></div>
+              <div role="row"><b>{tx("3 · Yuzni topish")}</b><span>{tx("serverda, AI’siz")}</span><span>—</span><span>{tx("har o‘yinchi")}</span><span>0</span></div>
+              <div role="row"><b>{tx("4 · Bosh va bo‘yin")}</b><span>{tx("rasm modeli")}</span><span>{kit.head_quality}</span><span>{tx("har o‘yinchi")}</span><span>1</span></div>
+              <div role="row"><b>{tx("5 · Yig‘ish va tekshirish")}</b><span>{tx("serverda, AI’siz")}</span><span>—</span><span>{tx("har o‘yinchi")}</span><span>0</span></div>
+            </div>
+            <div className="form-grid">
+              <Field label={tx("Bosh sifati")} hint={tx("Har o‘yinchi uchun. xhigh ≈ ×1,8 token, max ≈ ×4 token")} error={err["kit.head_quality"]}>
+                <select className="select" value={kit.head_quality} onChange={(e) => set({ head_quality: e.target.value as AiSettings["kit"]["head_quality"] })}>
+                  <option value="medium">medium</option><option value="high">{tx("high — tavsiya")}</option><option value="xhigh">xhigh</option><option value="max">max</option>
+                </select>
+              </Field>
+              <Field label={tx("Etalon sifati")} hint={tx("Jamoaga bir marta yaratiladi, shuning uchun eng yuqori sifat")} error={err["kit.etalon_quality"]}>
+                <select className="select" value={kit.etalon_quality} onChange={(e) => set({ etalon_quality: e.target.value as AiSettings["kit"]["etalon_quality"] })}>
+                  <option value="high">high</option><option value="xhigh">xhigh</option><option value="max">{tx("max — tavsiya")}</option>
+                </select>
+              </Field>
+              <Field label={tx("Rejalashtirish (complexity)")} hint={tx("Tor tahrir uchun past daraja — keraksiz o‘zgarishlar kamayadi")} error={err["kit.complexity"]}>
+                <select className="select" value={kit.complexity} onChange={(e) => set({ complexity: e.target.value as AiSettings["kit"]["complexity"] })}>
+                  <option value="low">{tx("low — tavsiya")}</option><option value="medium">medium</option><option value="high">high</option><option value="auto">{tx("model o‘zi tanlaydi")}</option>
+                </select>
+              </Field>
+              <Field label={tx("Avto-qayta urinish")} hint={tx("Natijada yuz topilmasa yoki zonadan chiqsa")} error={err["kit.retry"]}>
+                <select className="select" value={kit.retry} onChange={(e) => set({ retry: Number(e.target.value) })}>
+                  <option value={0}>{tx("yo‘q")}</option><option value={1}>{tx("1 marta")}</option>
+                </select>
+              </Field>
+            </div>
+            {strictToggles.map(([k, l, sub]) => (
+              <label key={k} className="toggle-row">
+                <span><b>{l}</b><small>{sub}</small></span>
+                <input type="checkbox" className="switch" checked={!!kit[k]} onChange={(e) => set({ [k]: e.target.checked } as Partial<AiSettings["kit"]>)} />
+              </label>
+            ))}
+            <div className="note-box">{tx("Token hisobi: har so‘rovdagi token soni provayder javobidan yoziladi va jamoa sahifasida ko‘rinadi. Prompt qisqa va o‘zgarmas (~150 token); forma tavsifi promptga qo‘shilmaydi, chunki forma generatsiya qilinmaydi.")}</div>
+          </>
+        )}
         {toggles.map(([k, l, sub]) => (
           <label key={k} className="toggle-row">
             <span><b>{l}</b><small>{sub}</small></span>
             <input type="checkbox" className="switch" checked={!!kit[k]} onChange={(e) => set({ [k]: e.target.checked } as Partial<AiSettings["kit"]>)} />
           </label>
         ))}
+        {!strict && <>
         <Field label={tx("Poza")} hint={kit.pose === "front" ? tx("Rasmiy tarkib rasmi kabi: kameraga to‘g‘ri qaraydi, ko‘krakkacha, kulrang studiya foni, 3:4 — fon va kadr sozlamalari e’tiborga olinmaydi") : tx("Asl rasmdagi poza, qarash va burchak saqlanadi")} error={err["kit.pose"]}>
           <div className="seg seg-wide">
             <button type="button" aria-pressed={kit.pose === "front"} onClick={() => set({ pose: "front" })}>{tx("Standart portret (kameraga to‘g‘ri)")}</button>
@@ -518,6 +577,7 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
           <div className="grow" />
           <button type="button" className="link-btn" onClick={() => set({ prompt: "" })} title={tx("Saqlaganda standart shablon qo‘yiladi")}>{tx("Standartga qaytarish")}</button>
         </div>
+        </>}
         <div className="row muted small" style={{ alignItems: "flex-start" }}><I.lock size={16} />{" "}{tx("Natija avtomatik saytga chiqmaydi: admin jamoa yoki o‘yinchi sahifasida tasdiqlaydi. Asl rasmlar saqlanadi.")}</div>
       </div>
     </div>

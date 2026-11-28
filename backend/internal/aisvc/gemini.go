@@ -81,6 +81,11 @@ type gemResponse struct {
 	PromptFeedback struct {
 		BlockReason string `json:"blockReason"`
 	} `json:"promptFeedback"`
+	UsageMetadata struct {
+		Prompt     int `json:"promptTokenCount"`
+		Candidates int `json:"candidatesTokenCount"`
+		Total      int `json:"totalTokenCount"`
+	} `json:"usageMetadata"`
 }
 
 func (g *gemini) generate(ctx context.Context, c Credentials, model string, body map[string]any) (gemResponse, error) {
@@ -93,6 +98,7 @@ func (g *gemini) generate(ctx context.Context, c Credentials, model string, body
 	if err := doJSON(ctx, g.hc, req, &res); err != nil {
 		return res, err
 	}
+	addUsage(ctx, Usage{Input: res.UsageMetadata.Prompt, Output: res.UsageMetadata.Candidates, Total: res.UsageMetadata.Total})
 	if res.PromptFeedback.BlockReason != "" {
 		return res, &ProviderError{Status: 422, Message: "Gemini so‘rovni blokladi: " + res.PromptFeedback.BlockReason}
 	}

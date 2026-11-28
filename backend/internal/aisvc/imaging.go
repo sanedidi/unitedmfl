@@ -31,7 +31,12 @@ func finish(src []byte, w, h int, format string, quality int, cwebp string) (Out
 	if err != nil {
 		return Output{}, fmt.Errorf("rasmni o‘qib bo‘lmadi: %w", err)
 	}
-	dst := coverResize(img, w, h)
+	return encodeOut(coverResize(img, w, h), format, quality, cwebp)
+}
+
+// encodeOut encodes a finished picture as it is (no resizing).
+func encodeOut(dst *image.RGBA, format string, quality int, cwebp string) (Output, error) {
+	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
 	switch format {
 	case "png":
 		var buf bytes.Buffer

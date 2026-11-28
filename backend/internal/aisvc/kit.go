@@ -26,6 +26,16 @@ type KitSettings struct {
 	Framing      string `json:"framing"`        // auto | keep | head_shoulders
 	Pose         string `json:"pose"`           // front (standard roster portrait, facing the camera) | keep
 	Prompt       string `json:"prompt"`         // template with {jamoa} {forma_tavsifi} {o‘yinchi} {rasm_holati}
+
+	// Strict mode: the kit becomes one approved master picture and the model
+	// paints only the head and neck of each person onto it (see strict.go).
+	Mode          string `json:"mode"`           // strict | free (the whole picture is generated, as before)
+	HeadQuality   string `json:"head_quality"`   // medium | high | xhigh | max — per person
+	EtalonQuality string `json:"etalon_quality"` // high | xhigh | max — once per team
+	Complexity    string `json:"complexity"`     // low | medium | high | auto — planning effort for the head edit
+	Shrink        bool   `json:"shrink"`         // send the face crop (≤768 px), not the whole photo
+	Reuse         bool   `json:"reuse"`          // «re-dress all» skips people whose photo and master did not change
+	Retry         int    `json:"retry"`          // extra attempts when the result fails the face check (0 | 1)
 }
 
 // DefaultKitPrompt is the owner's squad-portrait prompt, generalised to any team.
@@ -162,7 +172,8 @@ Change ONLY the clothing. Preserve EVERYTHING else. Photorealistic, professional
 
 func defaultKit() KitSettings {
 	return KitSettings{AutoOnKit: true, AutoOnPlayer: true, Describe: true, Analyze: true, Quality: "high",
-		Size: "original", Background: "auto", Framing: "auto", Pose: "front", Prompt: DefaultKitPrompt}
+		Size: "original", Background: "auto", Framing: "auto", Pose: "front", Prompt: DefaultKitPrompt,
+		Mode: "strict", HeadQuality: "high", EtalonQuality: "max", Complexity: "low", Shrink: true, Reuse: true, Retry: 1}
 }
 
 func (k *KitSettings) merge() {
@@ -193,6 +204,10 @@ func (k *KitSettings) merge() {
 	if k.Pose == "" {
 		k.Pose = d.Pose
 	}
+	if k.Mode == "" { // saved before strict mode existed: take all its defaults
+		k.Mode, k.HeadQuality, k.EtalonQuality, k.Complexity = d.Mode, d.HeadQuality, d.EtalonQuality, d.Complexity
+		k.Shrink, k.Reuse, k.Retry = d.Shrink, d.Reuse, d.Retry
+	}
 }
 
 func (k *KitSettings) validate(e map[string]string) {
@@ -210,6 +225,21 @@ func (k *KitSettings) validate(e map[string]string) {
 	}
 	if !contains([]string{"front", "keep"}, k.Pose) {
 		e["kit.pose"] = "front yoki keep"
+	}
+	if !contains([]string{"strict", "free"}, k.Mode) {
+		e["kit.mode"] = "strict yoki free"
+	}
+	if !contains([]string{"medium", "high", "xhigh", "max"}, k.HeadQuality) {
+		e["kit.head_quality"] = "medium, high, xhigh yoki max"
+	}
+	if !contains([]string{"high", "xhigh", "max"}, k.EtalonQuality) {
+		e["kit.etalon_quality"] = "high, xhigh yoki max"
+	}
+	if !contains([]string{"low", "medium", "high", "auto"}, k.Complexity) {
+		e["kit.complexity"] = "low, medium, high yoki auto"
+	}
+	if k.Retry < 0 || k.Retry > 1 {
+		e["kit.retry"] = "0 yoki 1"
 	}
 	if len(k.Prompt) > 12000 {
 		e["kit.prompt"] = "shablon juda uzun"

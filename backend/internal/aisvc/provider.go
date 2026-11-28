@@ -37,10 +37,15 @@ type ImageJob struct {
 	Prompt     string
 	W, H       int
 	N          int
-	Quality    string // low | medium | high
+	Quality    string // low | medium | high (GPT Image 2.5+: also xhigh | max)
 	Refs       []Ref
 	Moderation string
 	People     string
+	// Optional, OpenAI edits only — dropped automatically when the model refuses them:
+	Mask         []byte // PNG as large as the first reference; transparent pixels are editable
+	Complexity   string // low | medium | high planning effort ("" = the model's default)
+	OutputFormat string // "" (png) | jpeg
+	Background   string // "" | transparent (PNG with an alpha channel)
 }
 
 // Provider is an image/text AI vendor.
