@@ -428,11 +428,11 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 	}
 	photo, err := decodeRGBA(in.Photo.Data)
 	if err != nil {
-		return HeadResult{}, httpx.BadRequest(err.Error())
+		return HeadResult{}, httpx.BadRequest("O‘yinchi rasmi: " + err.Error())
 	}
 	plate, err := decodeRGBA(in.Plate.Data)
 	if err != nil {
-		return HeadResult{}, httpx.BadRequest(err.Error())
+		return HeadResult{}, httpx.BadRequest("Etalon: " + err.Error())
 	}
 	alphaImg, _, err := image.Decode(bytes.NewReader(in.Alpha.Data))
 	if err != nil {
@@ -536,6 +536,7 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 			}
 			var gen *image.RGBA
 			if gen, err = decodeRGBA(raw[0]); err != nil {
+				err = fmt.Errorf("model javobi: %w", err)
 				break
 			}
 			final = composite(plate, palpha, paint, gen)

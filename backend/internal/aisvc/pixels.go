@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	_ "golang.org/x/image/webp" // player photos and provider answers may come as WebP
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -19,9 +20,29 @@ import (
 func decodeRGBA(data []byte) (*image.RGBA, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("rasmni o‘qib bo‘lmadi (PNG yoki JPEG kerak): %w", err)
+		return nil, fmt.Errorf("rasmni o‘qib bo‘lmadi (%s; PNG, JPEG yoki WebP kerak): %w", sniff(data), err)
 	}
 	return toRGBA(img), nil
+}
+
+// sniff names the format of image bytes for error messages.
+func sniff(b []byte) string {
+	switch {
+	case len(b) == 0:
+		return "bo‘sh"
+	case bytes.HasPrefix(b, []byte("\x89PNG")):
+		return "PNG"
+	case bytes.HasPrefix(b, []byte{0xFF, 0xD8}):
+		return "JPEG"
+	case len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
+		return "WebP"
+	case len(b) >= 12 && string(b[4:8]) == "ftyp":
+		return "HEIC/AVIF " + string(b[8:12])
+	case bytes.HasPrefix(b, []byte("GIF8")):
+		return "GIF"
+	}
+	n := min(len(b), 16)
+	return fmt.Sprintf("%d bayt, boshi %q", len(b), b[:n])
 }
 
 func encodePNG(img image.Image) []byte {
