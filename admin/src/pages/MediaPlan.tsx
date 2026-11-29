@@ -940,7 +940,7 @@ function MediaTemplate() {
           <SetRow time={st.deadline_time} ro={ro} title={tx("Muddat")} sub={tx("Topshiriq kunining shu vaqtigacha")} onTime={(v) => S("deadline_time", v)} err={errs["settings.deadline_time"]} />
           <SetRow on={st.overdue_on} time={st.overdue_time} ro={ro} title={tx("Muddat o‘tsa — qayta eslatish")} sub={tx("Ertasi kuni menejerga")} onOn={(v) => S("overdue_on", v)} onTime={(v) => S("overdue_time", v)} err={errs["settings.overdue_time"]} />
           <SetRow time={st.escalate_time} ro={ro} title={tx("Moderatorlarga ro‘yxat")} sub={tx("Ertasi kuni hali bajarilmaganlar")} onTime={(v) => S("escalate_time", v)} err={errs["settings.escalate_time"]} />
-          <SetRow on={st.report_on} time={st.report_time} ro={ro} title={tx("Kunlik hisobot")} sub={tx("Moderatorlarga, har kuni")} onOn={(v) => S("report_on", v)} onTime={(v) => S("report_time", v)} err={errs["settings.report_time"]} />
+          <SetRow on={st.report_on} time={st.report_time} ro={ro} title={tx("Kunlik hisobot")} sub={tx("Har kuni: moderatorlarga — kun yakuni, faqat ko‘rish huquqi borlarga — jamoalar bo‘yicha")} onOn={(v) => S("report_on", v)} onTime={(v) => S("report_time", v)} err={errs["settings.report_time"]} />
           <SetRow on={st.auto_check} ro={ro} title={tx("Havolani avtomatik tekshirish")} sub={tx("Instagram post/Reels va jamoa akkaunti")} onOn={(v) => S("auto_check", v)} />
           <SetRow on={st.require_review} ro={ro} title={tx("Moderator tasdig‘i")} sub={tx("O‘chirilsa, to‘g‘ri havola darhol «Bajarildi» bo‘ladi")} onOn={(v) => S("require_review", v)} />
         </div>

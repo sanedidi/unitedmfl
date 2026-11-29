@@ -61,7 +61,7 @@ function UserDrawer({ item, roles, onClose, onSaved }: { item: U | null; roles: 
     { name: "email", label: tx("Email"), required: true, full: true },
     { name: "role", label: tx("Rol"), type: "select", options, hint: tx("Foydalanuvchi faqat shu roldagi sahifalarni ko‘radi") },
     { name: "status", label: tx("Holat"), type: "select", options: [{ value: "active", label: tx("Faol") }, { value: "blocked", label: tx("Bloklangan") }] },
-    { name: "phone", label: tx("Telefon (Telegram Live-pult)"), full: true, placeholder: "+998 90 123 45 67", hint: tx("Shu raqamli Telegram akkaunti Live-pult botiga kira oladi (roli «Live-pult» sahifasini ochsa). Bo‘sh qoldirilsa — botga kirish yo‘q.") },
+    { name: "phone", label: tx("Telefon (Telegram botlar)"), full: true, placeholder: "+998 90 123 45 67", hint: tx("Shu raqamli Telegram akkaunti botlarga kira oladi: roli «Live-pult» sahifasini ochsa — Live-pult botiga; «Media reja»ni ochsa — Media botga (tahrirlash huquqi bilan postlarni tekshiradi, faqat ko‘rish huquqi bilan — faqat jamoalar hisobotini oladi). Bo‘sh qoldirilsa — botlarga kirish yo‘q.") },
     { name: "password", label: item ? tx("Yangi parol (ixtiyoriy)") : tx("Parol"), required: !item, full: true, hint: tx("Kamida 8 belgi") },
   ];
   const form = useForm(fields, item ? { ...item, phone: item.phone ? fmtPhone(item.phone) : "", password: "" } : null, { role: roles.find((r) => !r.is_system)?.slug ?? "admin", status: "active", phone: "" });

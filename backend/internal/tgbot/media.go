@@ -25,16 +25,27 @@ import (
 // user card get every new link with «Tasdiqlash / Qaytarish», overdue
 // escalations, a daily report and a note when a group's final moves.
 //
+// Observers (the league's management): admin users whose role opens Media reja
+// for viewing only («ko‘rish» without «tahrirlash»). They get the team report
+// at the daily report time and on «Hisobot» — no links to check, no escalations,
+// and they cannot approve anything.
+//
 // Callback data of this part starts with Q.
 
 const (
-	btnPlan = "📋 Mening rejam"
+	btnPlan   = "📋 Mening rejam"
+	btnReport = "📊 Hisobot"
 
 	mediaGreeting = "Assalomu alaykum! Bu <b>United MFL Media</b> boti — jamoa menejerlari va media moderatorlari uchun.\n\nKirish uchun pastdagi tugma orqali telefon raqamingizni yuboring."
 	mediaNoAccess = "⛔ <b>Ruxsat yo‘q.</b>\n\nBu bot faqat United MFL jamoa menejerlari va media moderatorlari uchun. Raqamingiz ro‘yxatda bo‘lmasa, administratorga murojaat qiling."
 )
 
-var managerKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPlan}}}, ResizeKeyboard: true, IsPersistent: true}
+var (
+	managerKeyboard  = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPlan}}}, ResizeKeyboard: true, IsPersistent: true}
+	observerKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnReport}}}, ResizeKeyboard: true, IsPersistent: true}
+	// a team manager who also follows the league's report
+	managerObserverKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPlan}, {Text: btnReport}}}, ResizeKeyboard: true, IsPersistent: true}
+)
 
 // awaiting is free text the chat is expected to send next.
 type awaiting struct {
@@ -98,47 +109,68 @@ func (b *Bot) linkManager(ctx context.Context, from *tgUser, chatID int64, rawPh
 	return teams, nil
 }
 
-// moderatorFor returns the linked admin user who may approve posts, or nil.
-func (b *Bot) moderatorFor(ctx context.Context, tgUserID int64) (*operator, error) {
+// mediaRights says what a role may do in Media reja: edit makes a moderator,
+// view without edit an observer who only gets the team report.
+func (b *Bot) mediaRights(ctx context.Context, role string) (edit, view bool) {
+	edit = b.roles.Can(ctx, role, auth.Key(auth.PermMedia, auth.ActEdit))
+	view = edit || b.roles.Can(ctx, role, auth.Key(auth.PermMedia, auth.ActView))
+	return edit, view
+}
+
+// linkedUser is the admin user linked to this Telegram account whose role opens
+// Media reja (nil otherwise); edit tells a moderator from an observer.
+func (b *Bot) linkedUser(ctx context.Context, tgUserID int64) (*operator, bool, error) {
 	var op operator
 	err := b.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.role FROM media_moderator_links t JOIN users u ON u.id = t.user_id
 		WHERE t.tg_user_id = $1 AND u.status = 'active' AND u.phone = t.phone`, tgUserID).Scan(&op.UserID, &op.Name, &op.Role)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !b.roles.Can(ctx, op.Role, auth.Key(auth.PermMedia, auth.ActEdit)) {
-		return nil, nil
+	edit, view := b.mediaRights(ctx, op.Role)
+	if !view {
+		return nil, false, nil
 	}
-	return &op, nil
+	return &op, edit, nil
 }
 
-// linkModerator connects a Telegram account to the admin user with this phone
-// when the user may approve Media reja posts.
-func (b *Bot) linkModerator(ctx context.Context, from *tgUser, chatID int64, rawPhone string) (*operator, error) {
+// moderatorFor returns the linked admin user who may approve posts, or nil.
+func (b *Bot) moderatorFor(ctx context.Context, tgUserID int64) (*operator, error) {
+	op, edit, err := b.linkedUser(ctx, tgUserID)
+	if err != nil || !edit {
+		return nil, err
+	}
+	return op, nil
+}
+
+// linkUser connects a Telegram account to the admin user with this phone when
+// the user's role opens Media reja: with editing — a moderator, with viewing
+// only — an observer. Both live in media_moderator_links; the role decides.
+func (b *Bot) linkUser(ctx context.Context, from *tgUser, chatID int64, rawPhone string) (*operator, bool, error) {
 	phone, ok := auth.NormalizePhone(rawPhone)
 	if !ok || phone == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 	var op operator
 	err := b.db.QueryRowContext(ctx, `SELECT id, name, role FROM users WHERE phone = $1 AND status = 'active'`, phone).Scan(&op.UserID, &op.Name, &op.Role)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !b.roles.Can(ctx, op.Role, auth.Key(auth.PermMedia, auth.ActEdit)) {
-		return nil, nil
+	edit, view := b.mediaRights(ctx, op.Role)
+	if !view {
+		return nil, false, nil
 	}
 	if _, err := b.db.ExecContext(ctx, `INSERT INTO media_moderator_links (tg_user_id, user_id, phone, chat_id, username) VALUES ($1,$2,$3,$4,$5)
 		ON CONFLICT (tg_user_id) DO UPDATE SET user_id = EXCLUDED.user_id, phone = EXCLUDED.phone, chat_id = EXCLUDED.chat_id,
 		username = EXCLUDED.username, created_at = now()`, from.ID, op.UserID, phone, chatID, from.Username); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return &op, nil
+	return &op, edit, nil
 }
 
 // onMediaBotMessage is every message of the Media reja bot.
@@ -172,11 +204,17 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 		b.sendText(ctx, chatID, textNotOwn, askPhoneKeyboard)
 		return
 	}
-	mod, err := b.linkModerator(ctx, m.From, chatID, m.Contact.PhoneNumber)
+	op, edit, err := b.linkUser(ctx, m.From, chatID, m.Contact.PhoneNumber)
 	if err != nil {
-		slog.Error("media bot: link moderator", "err", err)
+		slog.Error("media bot: link user", "err", err)
 		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
 		return
+	}
+	var mod, obs *operator
+	if edit {
+		mod = op
+	} else {
+		obs = op
 	}
 	teams, err := b.linkManager(ctx, m.From, chatID, m.Contact.PhoneNumber)
 	if err != nil {
@@ -184,7 +222,7 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
 		return
 	}
-	if mod == nil && len(teams) == 0 {
+	if op == nil && len(teams) == 0 {
 		slog.Info("media bot: access denied", "tg_user_id", m.From.ID, "username", m.From.Username)
 		b.sendText(ctx, chatID, mediaNoAccess, removeKeyboard)
 		return
@@ -197,13 +235,23 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 		}
 		b.sendText(ctx, chatID, fmt.Sprintf("✅ Xush kelibsiz, <b>%s</b>!\n\nMenejerlar yuborgan Instagram havolalari shu yerga keladi — «Tasdiqlash» yoki «Qaytarish» ni bosing. Ro‘yxat: /tekshiruv", media.Esc(mod.Name)), kb)
 	}
+	if obs != nil {
+		slog.Info("media bot: observer linked", "user_id", obs.UserID, "tg_user_id", m.From.ID)
+		when := "Kunlik hisobot hozircha o‘chirilgan."
+		if s, err := media.LoadSettings(ctx, b.db); err == nil && s.ReportOn {
+			when = "Hisobot har kuni soat " + s.ReportTime + " da shu yerga keladi."
+		}
+		b.sendText(ctx, chatID, fmt.Sprintf("✅ Xush kelibsiz, <b>%s</b>!\n\nBu yerda jamoalar media rejasi qanday bajarilayotgani ko‘rinadi. %s Hozirgi holatni istalgan payt «%s» tugmasi bilan ko‘rishingiz mumkin.",
+			media.Esc(obs.Name), when, btnReport), observerKeyboard)
+		b.showReport(ctx, chatID, nil)
+	}
 	if len(teams) > 0 {
 		names := make([]string, len(teams))
 		for i, t := range teams {
 			names[i] = "<b>" + media.Esc(t.Name) + "</b>"
 		}
 		slog.Info("media bot: manager linked", "tg_user_id", m.From.ID, "teams", len(teams))
-		b.sendText(ctx, chatID, "✅ Siz "+strings.Join(names, ", ")+" jamoasi menejerisiz.\n\nMedia reja topshiriqlarini oldingi kuni kechqurun va o‘sha kuni ertalab shu yerga yuboraman. Post chiqqach, havolasini shu yerga yuboring.", managerKeyboard)
+		b.sendText(ctx, chatID, "✅ Siz "+strings.Join(names, ", ")+" jamoasi menejerisiz.\n\nMedia reja topshiriqlarini oldingi kuni kechqurun va o‘sha kuni ertalab shu yerga yuboraman. Post chiqqach, havolasini shu yerga yuboring.", replyKeyboardFor(true, obs != nil))
 		b.showManagerPlan(ctx, chatID, teams)
 	}
 }
@@ -217,8 +265,22 @@ func (b *Bot) ownsTask(teams []managerTeam, t *media.Task) bool {
 	return false
 }
 
-// onMediaMessage handles a text message of a manager or a moderator. It
-// returns false when the sender is neither.
+// replyKeyboardFor is the bottom keyboard of a manager and/or an observer
+// (moderators have none: their buttons come with each link).
+func replyKeyboardFor(manager, observer bool) any {
+	switch {
+	case manager && observer:
+		return managerObserverKeyboard
+	case manager:
+		return managerKeyboard
+	case observer:
+		return observerKeyboard
+	}
+	return nil
+}
+
+// onMediaMessage handles a text message of a manager, a moderator or an
+// observer. It returns false when the sender is none of them.
 func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 	chatID := m.Chat.ID
 	text := strings.TrimSpace(m.Text)
@@ -228,18 +290,23 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 		slog.Error("telegram bot: manager check", "err", err)
 		return false
 	}
-	mod, err := b.moderatorFor(ctx, m.From.ID)
+	op, edit, err := b.linkedUser(ctx, m.From.ID)
 	if err != nil {
 		slog.Error("telegram bot: moderator check", "err", err)
 		return false
 	}
-	if len(teams) == 0 && mod == nil {
+	if len(teams) == 0 && op == nil {
 		s.await = nil
 		return false
 	}
+	var mod *operator // an observer (op without edit) never gets the moderator's part
+	if edit {
+		mod = op
+	}
+	kb := replyKeyboardFor(len(teams) > 0, op != nil && !edit)
 
 	if s.await != nil {
-		if strings.HasPrefix(text, "/") || text == btnPlan {
+		if strings.HasPrefix(text, "/") || text == btnPlan || text == btnReport {
 			s.await = nil // a command cancels the question
 		} else {
 			b.answerAwait(ctx, m, s, teams, mod)
@@ -250,6 +317,9 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 	switch {
 	case text == "/tekshiruv" && mod != nil:
 		b.showQueue(ctx, chatID)
+		return true
+	case (text == "/hisobot" || text == btnReport) && op != nil:
+		b.showReport(ctx, chatID, kb)
 		return true
 	case (text == "/reja" || text == btnPlan) && len(teams) > 0:
 		b.showManagerPlan(ctx, chatID, teams)
@@ -265,7 +335,11 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 		b.showManagerPlan(ctx, chatID, teams)
 		return true
 	}
-	b.showQueue(ctx, chatID)
+	if mod != nil {
+		b.showQueue(ctx, chatID)
+		return true
+	}
+	b.showReport(ctx, chatID, kb)
 	return true
 }
 
@@ -624,7 +698,13 @@ func (b *Bot) managerChats(ctx context.Context, teamID int64) []int64 {
 }
 
 // moderatorChats are the chats of linked users who may approve posts.
-func (b *Bot) moderatorChats(ctx context.Context) []int64 {
+func (b *Bot) moderatorChats(ctx context.Context) []int64 { return b.linkedChats(ctx, true) }
+
+// observerChats are the chats of linked users who only follow the plan: the
+// role opens Media reja for viewing, not for editing. They get the team report.
+func (b *Bot) observerChats(ctx context.Context) []int64 { return b.linkedChats(ctx, false) }
+
+func (b *Bot) linkedChats(ctx context.Context, moderators bool) []int64 {
 	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT t.chat_id, u.role FROM media_moderator_links t JOIN users u ON u.id = t.user_id
 		WHERE u.status = 'active' AND u.phone = t.phone`)
 	if err != nil {
@@ -635,7 +715,10 @@ func (b *Bot) moderatorChats(ctx context.Context) []int64 {
 	for rows.Next() {
 		var c int64
 		var role string
-		if rows.Scan(&c, &role) == nil && b.roles.Can(ctx, role, auth.Key(auth.PermMedia, auth.ActEdit)) {
+		if rows.Scan(&c, &role) != nil {
+			continue
+		}
+		if edit, view := b.mediaRights(ctx, role); view && edit == moderators {
 			out = append(out, c)
 		}
 	}
@@ -771,7 +854,7 @@ func (b *Bot) mediaTick(ctx context.Context) {
 		b.escalate(ctx, now, today, s)
 	}
 	if s.ReportOn && hm >= s.ReportTime && s.LastReportOn != today {
-		b.dailyReport(ctx, now, today)
+		b.dailyReport(ctx, now, today, s)
 	}
 	b.notifyMovedFinals(ctx)
 }
@@ -804,7 +887,38 @@ func (b *Bot) escalate(ctx context.Context, now time.Time, today string, s media
 	}
 }
 
-func (b *Bot) dailyReport(ctx context.Context, now time.Time, today string) {
+// teamReport is the report by team for observers (and for «Hisobot»).
+func (b *Bot) teamReport(ctx context.Context, now time.Time, s media.Settings) []string {
+	today := media.Today(now)
+	rows, err := media.TeamReport(ctx, b.db, today, now.In(media.TZ).Format("15:04") >= s.DeadlineTime)
+	if err != nil {
+		slog.Warn("media report", "err", err)
+		return nil
+	}
+	return media.ReportTexts(rows, today)
+}
+
+// showReport sends the team report as it stands now.
+func (b *Bot) showReport(ctx context.Context, chatID int64, kb any) {
+	s, err := media.LoadSettings(ctx, b.db)
+	if err != nil {
+		slog.Warn("media settings", "err", err)
+		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", kb)
+		return
+	}
+	parts := b.teamReport(ctx, b.now(), s)
+	if len(parts) == 0 {
+		b.sendText(ctx, chatID, "📊 <b>Media reja</b>\n\nHozircha media reja tuzilmagan.", kb)
+		return
+	}
+	for _, part := range parts {
+		b.sendText(ctx, chatID, part, kb)
+	}
+}
+
+// dailyReport: moderators get the day's numbers with the queue, observers the
+// report by team. Nothing is sent on a day with no tasks and nothing open.
+func (b *Bot) dailyReport(ctx context.Context, now time.Time, today string, s media.Settings) {
 	// mark first: a failed send must not repeat the report every tick
 	if _, err := b.db.ExecContext(ctx, `UPDATE media_settings SET last_report_on = $1::date WHERE id = 1`, today); err != nil {
 		return
@@ -833,6 +947,11 @@ func (b *Bot) dailyReport(ctx context.Context, now time.Time, today string) {
 		kb.Rows = append(kb.Rows, []button{{Text: "🗂 Tekshiruv", Data: "QQ"}})
 	}
 	_ = b.sendTo(ctx, b.moderatorChats(ctx), sb.String(), kb)
+	if chats := b.observerChats(ctx); len(chats) > 0 {
+		for _, part := range b.teamReport(ctx, now, s) {
+			_ = b.sendTo(ctx, chats, part, nil)
+		}
+	}
 }
 
 // notifyMovedFinals tells moderators once when a group's final match moved and

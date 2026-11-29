@@ -1,6 +1,7 @@
 package media
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,5 +70,46 @@ func TestStateAndDays(t *testing.T) {
 	}
 	if TeamHandle("https://www.instagram.com/PrimeXI.uz/?hl=ru") != "primexi.uz" || TeamHandle("@lions") != "lions" || TeamHandle("") != "" {
 		t.Error("TeamHandle")
+	}
+}
+
+func TestReportTexts(t *testing.T) {
+	if got := ReportTexts(nil, "2026-11-29"); got != nil {
+		t.Fatalf("no plans: %v", got)
+	}
+	rows := []TeamProgress{
+		{PlanID: 1, GroupCode: "A", FinalDate: "2026-11-27", Team: "Alfa", Done: 7, Total: 7, Started: true},
+		{PlanID: 1, GroupCode: "A", FinalDate: "2026-11-27", Team: "Beta <b>", Done: 5, Total: 7, Overdue: 2, Started: true},
+		{PlanID: 1, GroupCode: "A", FinalDate: "2026-11-27", Team: "Gamma", Done: 3, Total: 7, Review: 1, Started: true},
+		{PlanID: 2, GroupCode: "C", FinalDate: "2026-12-05", Team: "Delta", Total: 7, Overdue: 1, Started: true},
+		{PlanID: 2, GroupCode: "C", FinalDate: "2026-12-05", Team: "Epsilon", Total: 7}, // its first task is still ahead
+		{PlanID: 3, GroupCode: "D", FinalDate: "2026-12-06", Team: "Zeta", Total: 7},
+	}
+	parts := ReportTexts(rows, "2026-11-29")
+	if len(parts) != 1 {
+		t.Fatalf("parts: %d", len(parts))
+	}
+	want := "📊 <b>Media reja — jamoalar hisoboti, 29.11</b>\n\nMavsum bo‘yicha: <b>15 / 42</b> bajarildi (35%)\nKechikkan: 3\nTekshiruvda: 1\n\n" +
+		"<b>Guruh A</b> · final 27.11\n✅ Alfa — <b>7 / 7</b>\n⚠️ Beta &lt;b&gt; — <b>5 / 7</b> · 2 kechikdi\n• Gamma — <b>3 / 7</b> · 1 tekshiruvda\n\n" +
+		"<b>Guruh C</b> · final 05.12\n⚠️ Delta — <b>0 / 7</b> · 1 kechikdi\n• Epsilon — <b>0 / 7</b>\n\n" +
+		"Hali boshlanmagan: Guruh D (final 06.12)"
+	if parts[0] != want {
+		t.Fatalf("report:\n%s\nwant:\n%s", parts[0], want)
+	}
+	// a long season is split by groups, never inside one
+	var many []TeamProgress
+	for i := 0; i < 60; i++ {
+		for _, team := range []string{"Birinchi jamoa nomi", "Ikkinchi jamoa nomi", "Uchinchi jamoa nomi"} {
+			many = append(many, TeamProgress{PlanID: int64(i + 1), GroupCode: "G", FinalDate: "2026-11-27", Team: team, Done: 2, Total: 7, Overdue: 3, Review: 1, Started: true})
+		}
+	}
+	parts = ReportTexts(many, "2026-11-29")
+	if len(parts) < 2 {
+		t.Fatalf("long report in one message: %d bytes", len(parts[0]))
+	}
+	for i, p := range parts {
+		if len(p) > reportPart || (i > 0 && !strings.HasPrefix(p, "<b>Guruh G</b>")) || strings.Count(p, "Uchinchi") != strings.Count(p, "<b>Guruh G</b>") {
+			t.Fatalf("part %d: %d bytes\n%s", i, len(p), p)
+		}
 	}
 }

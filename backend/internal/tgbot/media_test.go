@@ -104,6 +104,14 @@ func TestMediaBot(t *testing.T) {
 	must(`INSERT INTO role_permissions (role_id, perm) SELECT id, p FROM roles, unnest(ARRAY['media:view','media:edit']) p WHERE slug = $1`, roleSlug)
 	hash, _ := auth.HashPassword("password-123")
 	must(`INSERT INTO users (name, email, password_hash, role, phone) VALUES ('Moder Bot','mod@media-bot.test',$1,$2,'998909998877')`, hash, roleSlug)
+	// an observer role (the league's president): Media reja for viewing only
+	var obsRole string
+	if err := conn.QueryRowContext(ctx, `INSERT INTO roles (name, description) VALUES ('Media kuzatuvchi '||$1, '') RETURNING slug`, sfx).Scan(&obsRole); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(ctx, `DELETE FROM roles WHERE slug = $1`, obsRole)
+	must(`INSERT INTO role_permissions (role_id, perm) SELECT id, 'media:view' FROM roles WHERE slug = $1`, obsRole)
+	must(`INSERT INTO users (name, email, password_hash, role, phone) VALUES ('Prezident Bot','president@media-bot.test',$1,$2,'998773330011')`, hash, obsRole)
 
 	// the plan, made before the cycle started (so every task may be reminded)
 	start := time.Date(2026, 11, 20, 10, 0, 0, 0, media.TZ)
@@ -133,7 +141,7 @@ func TestMediaBot(t *testing.T) {
 	clock := time.Date(2026, 11, 28, 8, 0, 0, 0, media.TZ)
 	b.now = func() time.Time { return clock }
 
-	const mgrTG, mgrChat, modTG, modChat = 701, 7001, 702, 7002
+	const mgrTG, mgrChat, modTG, modChat, obsTG, obsChat = 701, 7001, 702, 7002, 703, 7003
 	msg := func(from, chat int64, text string, contact *tgContact) []tgCall {
 		b.safeHandle(ctx, tgUpdate{Message: &tgMessage{MessageID: 1, From: &tgUser{ID: from, Username: "u" + strconv.FormatInt(from, 10), FirstName: "Test"},
 			Chat: tgChat{ID: chat, Type: "private"}, Text: text, Contact: contact}})
@@ -148,6 +156,13 @@ func TestMediaBot(t *testing.T) {
 		b.deliverOutbox(ctx)
 		return fake.take()
 	}
+	// the observer's chat stays silent through everything that is the moderators' business
+	silent := func(what string, calls []tgCall) {
+		t.Helper()
+		if got, _ := sentTo(calls, obsChat); len(got) != 0 {
+			t.Fatalf("the observer got %s: %v", what, got)
+		}
+	}
 
 	// --- the manager links with the phone from the Media reja page ---
 	texts, kbs := sentTo(msg(mgrTG, mgrChat, "", &tgContact{PhoneNumber: "+998 97 111 33 10", UserID: mgrTG}), mgrChat)
@@ -158,7 +173,7 @@ func TestMediaBot(t *testing.T) {
 	for _, c := range []struct {
 		tg    int64
 		phone string
-	}{{mgrTG, "+998971113310"}, {modTG, "998909998877"}} {
+	}{{mgrTG, "+998971113310"}, {modTG, "998909998877"}, {obsTG, "998773330011"}} {
 		live.safeHandle(ctx, tgUpdate{Message: &tgMessage{MessageID: 1, From: &tgUser{ID: c.tg}, Chat: tgChat{ID: c.tg, Type: "private"},
 			Contact: &tgContact{PhoneNumber: c.phone, UserID: c.tg}}})
 		if txt, _ := lastText(t, fake.take(), "sendMessage"); !strings.Contains(txt, "Ruxsat yo‘q") {
@@ -177,6 +192,14 @@ func TestMediaBot(t *testing.T) {
 	texts, _ = sentTo(msg(modTG, modChat, "", &tgContact{PhoneNumber: "998909998877", UserID: modTG}), modChat)
 	if !has(texts, "Xush kelibsiz") || !has(texts, "/tekshiruv") {
 		t.Fatalf("moderator welcome: %v", texts)
+	}
+
+	// --- the observer links with the phone on the user card: a welcome, the
+	// report button and the report as it stands (27.11 of Prime XI is overdue) ---
+	texts, kbs = sentTo(msg(obsTG, obsChat, "", &tgContact{PhoneNumber: "+998 77 333 00 11", UserID: obsTG}), obsChat)
+	if !has(texts, "Xush kelibsiz, <b>Prezident Bot</b>") || has(texts, "/tekshiruv") || has(texts, "Tasdiqlash") || !has(kbs, btnReport) ||
+		!has(texts, "jamoalar hisoboti, 28.11") || !has(texts, "⚠️ Prime XI — <b>0 / 7</b> · 1 kechikdi") || !has(texts, "final 05.12") {
+		t.Fatalf("observer welcome: %v %v", texts, kbs)
 	}
 
 	// --- 08:00: nothing yet; 09:05: the morning reminder of today's task ---
@@ -205,10 +228,12 @@ func TestMediaBot(t *testing.T) {
 	if !has(texts, "Qabul qilindi") || !has(texts, "✓ Akkaunt @primexi.uz") {
 		t.Fatalf("received: %v", texts)
 	}
-	texts, kbs = sentTo(deliver(), modChat)
+	dc := deliver()
+	texts, kbs = sentTo(dc, modChat)
 	if !has(texts, "Tekshiruv: Prime XI") || !has(kbs, fmt.Sprintf("QA:%d", click)) {
 		t.Fatalf("moderator card: %v %v", texts, kbs)
 	}
+	silent("a link to check", dc)
 
 	// --- the moderator returns it with a comment ---
 	cb(modTG, modChat, fmt.Sprintf("QR:%d", click))
@@ -235,6 +260,16 @@ func TestMediaBot(t *testing.T) {
 	if a := answers(cb(mgrTG, mgrChat, fmt.Sprintf("QA:%d", click))); !strings.Contains(a, "Ruxsat yo‘q") {
 		t.Fatalf("manager approves: %s", a)
 	}
+	// neither can the observer: no approving, no queue — «/tekshiruv» just shows the report
+	if a := answers(cb(obsTG, obsChat, fmt.Sprintf("QA:%d", click))); !strings.Contains(a, "Ruxsat yo‘q") {
+		t.Fatalf("observer approves: %s", a)
+	}
+	if a := answers(cb(obsTG, obsChat, "QQ")); !strings.Contains(a, "Ruxsat yo‘q") {
+		t.Fatalf("observer opens the queue: %s", a)
+	}
+	if texts, _ = sentTo(msg(obsTG, obsChat, "/tekshiruv", nil), obsChat); has(texts, "Media reja — tekshiruv") || !has(texts, "jamoalar hisoboti") {
+		t.Fatalf("observer /tekshiruv: %v", texts)
+	}
 	c := cb(modTG, modChat, fmt.Sprintf("QA:%d", click))
 	if !strings.Contains(answers(c), "Tasdiqlandi") {
 		t.Fatalf("approve: %v", c)
@@ -242,6 +277,14 @@ func TestMediaBot(t *testing.T) {
 	texts, _ = sentTo(deliver(), mgrChat)
 	if !has(texts, "Tasdiqlandi") || !has(texts, "1 / 7") {
 		t.Fatalf("manager gets the approval: %v", texts)
+	}
+	// «Hisobot» shows the approved post at once; a moderator may ask for the report too
+	texts, kbs = sentTo(msg(obsTG, obsChat, btnReport, nil), obsChat)
+	if !has(texts, "⚠️ Prime XI — <b>1 / 7</b> · 1 kechikdi") || !has(kbs, btnReport) {
+		t.Fatalf("report on demand: %v %v", texts, kbs)
+	}
+	if texts, _ = sentTo(msg(modTG, modChat, "/hisobot", nil), modChat); !has(texts, "jamoalar hisoboti") {
+		t.Fatalf("moderator /hisobot: %v", texts)
 	}
 
 	// --- next day 10:05: the overdue reminder; 12:05: moderators get the list ---
@@ -254,16 +297,20 @@ func TestMediaBot(t *testing.T) {
 	}
 	cb(mgrTG, mgrChat, fmt.Sprintf("QN:%d", chaq))
 	msg(mgrTG, mgrChat, "Bloger kasal bo‘lib qoldi", nil)
-	texts, _ = sentTo(deliver(), modChat)
+	dc = deliver()
+	texts, _ = sentTo(dc, modChat)
 	if !has(texts, "Qila olmaydi") || !has(texts, "Bloger kasal") {
 		t.Fatalf("note to moderators: %v", texts)
 	}
+	silent("a manager's note", append(calls, dc...))
 	clock = time.Date(2026, 11, 29, 12, 5, 0, 0, media.TZ)
 	b.mediaTick(ctx)
-	texts, _ = sentTo(fake.take(), modChat)
+	dc = fake.take()
+	texts, _ = sentTo(dc, modChat)
 	if !has(texts, "muddati o‘tgan") || !has(texts, "Prime XI") || !has(texts, "Benom") || !has(texts, "bot ulanmagan") {
 		t.Fatalf("escalation: %v", texts)
 	}
+	silent("the overdue list", dc)
 
 	// --- /reja and the daily report ---
 	texts, _ = sentTo(msg(mgrTG, mgrChat, "/reja", nil), mgrChat)
@@ -272,14 +319,31 @@ func TestMediaBot(t *testing.T) {
 	}
 	clock = time.Date(2026, 11, 29, 23, 5, 0, 0, media.TZ)
 	b.mediaTick(ctx)
-	texts, _ = sentTo(fake.take(), modChat)
-	if !has(texts, "kunlik hisobot, 29.11") {
+	dc = fake.take()
+	texts, _ = sentTo(dc, modChat)
+	if !has(texts, "kunlik hisobot, 29.11") || has(texts, "jamoalar hisoboti") {
 		t.Fatalf("daily report: %v", texts)
 	}
+	// the observer gets the report by team instead, without buttons. The day's deadline
+	// (23:59) has not passed yet, so today's open tasks are not overdue: Alfraganus 25, 26, 28.11
+	texts, kbs = sentTo(dc, obsChat)
+	if !has(texts, "jamoalar hisoboti, 29.11") || !has(texts, "⚠️ Prime XI — <b>1 / 7</b> · 1 kechikdi") || !has(texts, "⚠️ Alfraganus — <b>0 / 7</b> · 3 kechikdi") ||
+		has(texts, "kunlik hisobot") || has(kbs, "QQ") {
+		t.Fatalf("observer's daily report: %v %v", texts, kbs)
+	}
+	// once the deadline has passed, today's open task (29.11) is late as well
+	must(`UPDATE media_settings SET deadline_time = '23:00'`)
+	texts, _ = sentTo(msg(obsTG, obsChat, "/hisobot", nil), obsChat)
+	must(`UPDATE media_settings SET deadline_time = '23:59'`)
+	if !has(texts, "⚠️ Alfraganus — <b>0 / 7</b> · 4 kechikdi") || !has(texts, "⚠️ Benom — <b>0 / 7</b> · 3 kechikdi") {
+		t.Fatalf("report after the deadline: %v", texts)
+	}
 	b.mediaTick(ctx)
-	if texts, _ = sentTo(fake.take(), modChat); has(texts, "kunlik hisobot") {
+	dc = fake.take()
+	if texts, _ = sentTo(dc, modChat); has(texts, "kunlik hisobot") {
 		t.Fatal("report twice")
 	}
+	silent("the report twice", dc)
 
 	// --- the admin changes the manager's phone: the old link stops working ---
 	must(`UPDATE teams SET manager_phone = '998900000000' WHERE id = $1`, pxi)
