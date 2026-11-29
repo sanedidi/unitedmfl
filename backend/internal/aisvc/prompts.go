@@ -242,29 +242,21 @@ This image will be reused for hundreds of players. The garment geometry must be 
 
 COMPOSITION:
 
-- Vertical 3:4 portrait, 1200 x 1600 composition.
-- Perfectly straight frontal camera angle.
-- Camera at approximately eye level.
-- Natural 85mm studio portrait perspective.
-- Shoulders square, horizontal and symmetrical.
-- Body upright, facing directly forward.
+- Vertical 3:4 picture, 1200 x 1600.
+- Chest-up portrait crop, as in an official football roster photo: the picture shows the head, the neck, the shoulders, the chest and the upper belly. The lower edge of the picture is at waist height. The hips are NOT in the picture.
+- Perfectly straight frontal camera angle at eye level, natural 85mm studio portrait perspective, no wide-angle distortion.
+- Body upright, facing directly forward; shoulders square, horizontal and symmetrical.
 - Arms relaxed vertically along the torso.
-- Crop at the waist or lower torso.
-- Both sleeves and sleeve patches inside the frame.
-- Top of head approximately 6% below the upper edge.
-- Realistic adult human head-to-shoulder proportions.
-- Anatomically correct neck length and shoulder width.
-- No wide-angle distortion.
 
-FRAMING (positions as fractions of the picture):
+FRAMING:
 
-- Top of the placeholder head at about 8% of the height, its chin at about 41%.
-- Front edge of the collar at about 47% of the height: a clearly visible neck between chin and collar.
-- The placeholder head with ears is about 30% of the picture width.
-- The shoulder seams are about 75% of the picture width apart. Sleeves and arms stay inside the picture, with a narrow strip of backdrop left and right.
-- Both bare arms are visible from the sleeve openings down to the lower edge of the picture.
-- The lower edge of the picture cuts the torso at about hip height.
-- Do not zoom in on the jersey: it must not touch the left or right edge of the picture.
+- The placeholder head is large: from its top to its chin it takes one third of the picture height. Its top is about 6% below the upper edge of the picture.
+- The placeholder head is a tall oval with the volume of a full hairstyle, clearly taller than wide (height about 1.4 times the width, ears included in the width). It is not a small round mannequin head.
+- Long, clearly visible neck: the gap between the chin and the front edge of the collar is about one fifth of the head's height.
+- The front edge of the collar is slightly above the middle of the picture height.
+- The shoulders and sleeves fill the width of the picture: the sleeve ends are close to the left and right edges, with only a narrow strip of backdrop outside them.
+- Both sleeves with their patches are completely inside the picture.
+- The bare arms hang down from the sleeve openings and are cut off by the lower edge of the picture well above the wrists.
 
 ANATOMICAL PLACEHOLDERS:
 
@@ -453,11 +445,12 @@ HEAD AND NECK
 
 Replace the head-and-neck placeholder with the photorealistic head and neck of the person from Image 2.
 
-- The whole head including the hair fits inside the outline of the placeholder's head: the top of the hair touches the top of the placeholder, the ears are at its sides, and the chin (or the lower edge of a beard) ends where the placeholder's chin ends. Do not make the head larger than the placeholder.
-- Below the chin, the placeholder's neck becomes the person's bare neck: clearly visible skin between the chin (or beard) and the collar, with natural width, continuing down into the existing collar as on a person who is wearing this jersey.
-- Never let the chin, the beard or the head touch or overlap the collar.
+- The placeholder shows a bald head seen from the front. Its ears mark where the person's ears are, and its width with the ears is the width of the person's head. Keep exactly this scale: do not make the head larger than the placeholder.
+- The top of the hair is at the top of the placeholder or only slightly above it, inside the picture.
+- The placeholder's chin is hidden inside its neck. The person's chin (or the lower edge of a beard) ends level with the highest point of the collar behind the neck, or above it, never lower. The chin and the beard must not touch or cover the front of the collar.
+- Below the chin there is clearly visible bare neck with natural width, going down into the existing collar as on a person who is wearing this jersey.
 - The head is upright and faces the camera; the eyes look into the lens.
-- No part of the grey placeholder remains visible: where the head is narrower than the placeholder, paint the studio backdrop.
+- No part of the grey placeholder remains visible: where the head or neck is narrower than the placeholder, paint the studio backdrop.
 
 ARMS
 
@@ -487,7 +480,7 @@ No beautification, no facial slimming, no skin smoothing, no artificial symmetry
 
 LIGHT
 
-Soft, even, frontal studio light with neutral white balance, the same as on the jersey in Image 1. The head, neck and arms must look photographed together with the jersey, not pasted in.
+Soft, even, frontal studio light with neutral white balance, the same as on the jersey in Image 1. The head, neck and arms must look photographed together with the jersey, not pasted in. Face, neck and arms share one skin tone and one exposure: the face is not paler or brighter than the arms.
 
 LOCKED
 
@@ -511,11 +504,12 @@ HEAD AND NECK
 
 Replace the head-and-neck placeholder with the photorealistic head and neck of the person from Image 2.
 
-- The whole head including the hair fits inside the outline of the placeholder's head: the top of the hair touches the top of the placeholder, the ears are at its sides, and the chin (or the lower edge of a beard) ends where the placeholder's chin ends. Do not make the head larger than the placeholder.
-- Below the chin, the placeholder's neck becomes the person's bare neck: clearly visible skin between the chin (or beard) and the collar, with natural width, continuing down into the existing collar as on a person who is wearing this jersey.
-- Never let the chin, the beard or the head touch or overlap the collar.
+- The placeholder shows a bald head seen from the front. Its ears mark where the person's ears are, and its width with the ears is the width of the person's head. Keep exactly this scale: do not make the head larger than the placeholder.
+- The top of the hair is at the top of the placeholder or only slightly above it, inside the picture.
+- The placeholder's chin is hidden inside its neck. The person's chin (or the lower edge of a beard) ends level with the highest point of the collar behind the neck, or above it, never lower. The chin and the beard must not touch or cover the front of the collar.
+- Below the chin there is clearly visible bare neck with natural width, going down into the existing collar as on a person who is wearing this jersey.
 - The head is upright and faces the camera; the eyes look into the lens.
-- No part of the grey placeholder remains visible: where the head is narrower than the placeholder, paint the studio backdrop.
+- No part of the grey placeholder remains visible: where the head or neck is narrower than the placeholder, paint the studio backdrop.
 
 BACKDROP INSIDE THE EDITABLE REGION
 
