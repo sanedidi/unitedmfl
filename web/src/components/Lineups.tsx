@@ -53,10 +53,10 @@ function Avatar({ p, size = 32 }: { p: LPlayer; size?: number }) {
 }
 
 /* ---------- pitch ---------- */
+// Runs once when the module loads, i.e. outside any component: no hooks here (useT included).
 function pitchLines() {
-  const tx = useT();
   const r = (n: number) => +n.toFixed(2);
-  const rect = (x1: number, y1: number, x2: number, y2: number) => tx("M{0} {1}H{2}V{3}H{4}Z", r(M + x1), r(M + y1), r(M + x2), r(M + y2), r(M + x1));
+  const rect = (x1: number, y1: number, x2: number, y2: number) => `M${r(M + x1)} ${r(M + y1)}H${r(M + x2)}V${r(M + y2)}H${r(M + x1)}Z`;
   const dx = Math.sqrt(9.15 ** 2 - 5.5 ** 2);
   return [
     rect(0, 0, 68, 105), `M${M} ${M + 52.5}H${M + 68}`,
