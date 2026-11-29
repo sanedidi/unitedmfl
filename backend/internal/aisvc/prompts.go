@@ -28,7 +28,7 @@ var KitPromptVars = map[string][]string{
 	"passport_user": {"{team_name}"},
 	"etalon":        {"{team_name}", "{reference_image_mapping}", "{chroma_name}", "{chroma_hex}", "{base_description}", "{element_instructions}*"},
 	"element_file":  {"{id}", "{kind}", "{Kind}", "{place}", "{image}*"},
-	"element_photo": {"{id}", "{kind}", "{Kind}", "{place}"},
+	"element_photo": {"{id}", "{kind}", "{Kind}", "{place}", "{lettering}"},
 	"player_multi":  {"{admin_person_description}*"},
 }
 
@@ -111,7 +111,8 @@ func (p KitPrompts) validate(e map[string]string) {
 	}
 }
 
-// DefaultKitPrompts are the prompts of the strict mode (revision of 29.11.2026).
+// DefaultKitPrompts are the prompts of the strict mode (revision of 29.11.2026,
+// player and etalon prompts as tuned on the live service the same evening).
 var DefaultKitPrompts = KitPrompts{
 	OrientSystem: `You are a football jersey image inspection system.
 
@@ -224,9 +225,9 @@ Return only valid JSON matching the required schema.`,
 
 Inspect the jersey and create its technical inventory.`,
 
-	// Adapted from the 29.11 revision in one place: the background is requested
-	// transparent (grey only as a fallback) — the server cuts the jersey out by
-	// the picture's own alpha channel, which is what keeps it pixel-exact.
+	// The background is requested transparent (grey only as a fallback): the server
+	// cuts the jersey out by the picture's own alpha channel, which keeps it
+	// pixel-exact. FRAMING leaves room for hair, a visible neck and both arms.
 	Etalon: `TASK: CREATE A LOCKED FOOTBALL JERSEY PORTRAIT MASTER.
 
 Image 1 is the original physical football jersey of {team_name}.
@@ -254,6 +255,16 @@ COMPOSITION:
 - Realistic adult human head-to-shoulder proportions.
 - Anatomically correct neck length and shoulder width.
 - No wide-angle distortion.
+
+FRAMING (positions as fractions of the picture):
+
+- Top of the placeholder head at about 8% of the height, its chin at about 41%.
+- Front edge of the collar at about 47% of the height: a clearly visible neck between chin and collar.
+- The placeholder head with ears is about 30% of the picture width.
+- The shoulder seams are about 75% of the picture width apart. Sleeves and arms stay inside the picture, with a narrow strip of backdrop left and right.
+- Both bare arms are visible from the sleeve openings down to the lower edge of the picture.
+- The lower edge of the picture cuts the torso at about hip height.
+- Do not zoom in on the jersey: it must not touch the left or right edge of the picture.
 
 ANATOMICAL PLACEHOLDERS:
 
@@ -324,6 +335,8 @@ Never replace letters inside supplied artwork.
 Never reproduce OCR ellipses or missing letters.
 Never mirror, rotate, recolour or redesign logos.
 Preserve official typography and aspect ratios.
+Lettering inside crests, badges and patches, however small, stays sharp, legible and correctly spelled; never replace it with imitation text.
+Icons keep their exact shape, orientation and colours.
 
 Render every listed element exactly once at its specified location.
 
@@ -359,7 +372,7 @@ Render this element exactly once.`,
 	ElementPhoto: `Element {id}:
 {Kind}.
 Position: {place}.
-
+{lettering}
 Reproduce the visible artwork directly from Image 1.
 Preserve its original lettering, shape, colours, relative size and position.
 Render exactly once.`,
@@ -428,205 +441,113 @@ Return valid JSON only.`,
 
 	AnalyzeUser: `Assess this person's photograph as an identity reference for an official football roster portrait.`,
 
-	Player: `TASK: MASKED HUMAN ANATOMY COMPLETION.
+	Player: `TASK: PAINT A REAL PERSON'S HEAD, NECK AND ARMS INTO A FINISHED STUDIO PORTRAIT.
 
-This is a restricted image inpainting operation.
+Image 1 is the portrait template: a finished studio photograph of a football jersey worn on a body, in front of a plain seamless light grey studio backdrop (#D3D3D6). The body's head, neck and bare arms are only flat, darker grey placeholder silhouettes.
 
-This is NOT a virtual try-on task.
-This is NOT clothing generation.
-This is NOT a garment redesign.
-This is NOT a full image regeneration.
+Image 2 is the identity reference: a photograph of the real person.
 
-INPUT IMAGES:
+The mask marks the editable regions: the placeholder silhouettes and some free backdrop around them, which leaves room for hair and ears.
 
-Image 1:
-A finished, locked football roster portrait master.
-The football jersey already exists and is complete.
+HEAD AND NECK
 
-Image 2:
-The identity reference of the real person.
+Replace the head-and-neck placeholder with the photorealistic head and neck of the person from Image 2.
 
-The mask identifies the ONLY regions that may be modified.
+- The whole head including the hair fits inside the outline of the placeholder's head: the top of the hair touches the top of the placeholder, the ears are at its sides, and the chin (or the lower edge of a beard) ends where the placeholder's chin ends. Do not make the head larger than the placeholder.
+- Below the chin, the placeholder's neck becomes the person's bare neck: clearly visible skin between the chin (or beard) and the collar, with natural width, continuing down into the existing collar as on a person who is wearing this jersey.
+- Never let the chin, the beard or the head touch or overlap the collar.
+- The head is upright and faces the camera; the eyes look into the lens.
+- No part of the grey placeholder remains visible: where the head is narrower than the placeholder, paint the studio backdrop.
 
-ABSOLUTE SOURCE PRIORITY:
+ARMS
 
-- Image 1 controls the entire composition, garment, body position, shoulders, camera angle, background, lighting and framing.
+Replace the arm placeholders with the person's bare arms.
 
-- Image 2 controls the person's facial identity, hairstyle, facial hair and visible skin tone.
+- Each arm comes straight out of its existing sleeve opening and hangs relaxed along the torso.
+- Exactly two arms with natural anatomy and realistic skin texture, in the same skin tone as the face and neck.
+- Bare skin only: no sleeves, cuffs, undershirt, extra fabric, patches, logos, watches or bracelets in these regions.
 
-- The mask controls the editable regions.
+BACKDROP INSIDE THE EDITABLE REGION
 
-LOCKED GARMENT:
+The editable region is larger than the person. Every editable pixel that is not head, hair, ears, neck or arms must show the same plain seamless light grey studio backdrop as the rest of Image 1 (#D3D3D6), continuing it without any visible transition.
 
-The existing jersey in Image 1 is a permanent, non-editable visual asset.
+Never leave any part of the editable region black, dark, transparent or empty, and never outline it. The finished picture must not show a rectangle, box, panel, frame, halo or any edge of the mask: there is one continuous light grey backdrop behind the person.
 
-Do not generate any clothing.
+IDENTITY
 
-Do not redraw, replace, extend, duplicate or reinterpret any part of the existing jersey.
-
-Preserve every existing:
-- fabric pattern;
-- fabric colour;
-- collar;
-- seam;
-- sleeve;
-- cuff;
-- fold;
-- logo;
-- sponsor;
-- sleeve patch;
-- printed letter.
-
-All unmasked pixels must remain unchanged.
-
-IDENTITY COMPLETION:
-
-Replace the editable head region with the real person from Image 2.
-
-Preserve as accurately as possible:
-- facial geometry;
-- facial proportions;
-- natural facial asymmetry;
-- eye shape and spacing;
-- eyebrows;
-- nose shape;
-- lips;
-- jawline;
-- chin;
-- ears;
-- hairline;
-- hairstyle;
-- hair colour;
+Preserve the person from Image 2 as accurately as possible:
+- facial geometry, proportions and natural asymmetry;
+- eye shape and spacing, eyebrows;
+- nose, lips, jawline, chin and ears;
+- hairline, hairstyle and hair colour;
 - facial hair;
-- natural skin texture;
-- visible skin tone;
-- apparent age.
+- skin tone, natural skin texture and apparent age.
 
-No beauty filters.
-No facial slimming.
-No skin smoothing.
-No artificial symmetry.
-No cosmetic retouching.
-No identity blending.
-No generic substitute face.
+No beautification, no facial slimming, no skin smoothing, no artificial symmetry, no generic substitute face.
 
-HEAD AND NECK:
+LIGHT
 
-Maintain the head position and proportions of the anatomical template in Image 1.
+Soft, even, frontal studio light with neutral white balance, the same as on the jersey in Image 1. The head, neck and arms must look photographed together with the jersey, not pasted in.
 
-Head upright and facing the camera.
+LOCKED
 
-Natural neck length and width.
-Anatomically realistic throat and jaw connection.
-The chin must remain clearly above the collar.
-Do not compress or eliminate the visible neck.
+The jersey is finished and must not change: fabric, pattern, collar, shoulders, sleeves, cuffs, logos and lettering stay exactly as in Image 1. Do not generate, redraw, move, extend or resize any clothing. Everything outside the mask stays unchanged.
 
-The neck must connect naturally to the existing collar without modifying its shape.
+Use Image 2 only for the person's identity. Ignore its clothing, background, framing, lighting and pose.
 
-Do not enlarge the head to fill the frame.
-Do not move or resize the shoulders.
+RESULT
 
-ARMS:
+One natural official football roster photograph: the person from Image 2 wearing the jersey of Image 1, in front of a uniform light grey studio backdrop.`,
 
-Complete ONLY the editable exposed human skin regions below the existing sleeve openings.
+	PlayerHead: `TASK: PAINT A REAL PERSON'S HEAD AND NECK INTO A FINISHED STUDIO PORTRAIT.
 
-The jersey sleeves are already present.
+Image 1 is the portrait template: a finished studio photograph of a football jersey worn on a body, in front of a plain seamless light grey studio backdrop (#D3D3D6). The body's head and neck are only a flat, darker grey placeholder silhouette.
 
-Each arm must emerge directly from its existing sleeve opening.
+Image 2 is the identity reference: a photograph of the real person.
 
-Generate bare skin only in these regions.
+The mask marks the editable region: the placeholder silhouette and the free backdrop around it, which leaves room for hair and ears.
 
-Exactly two anatomically correct arms.
-Arms relaxed vertically along the torso.
+HEAD AND NECK
 
-Match the visible skin tone of the face.
-Use natural arm anatomy and realistic skin texture.
+Replace the head-and-neck placeholder with the photorealistic head and neck of the person from Image 2.
 
-Do not generate:
-- sleeves;
-- cuffs;
-- additional fabric;
-- undershirts;
-- sleeve extensions;
-- arm patches;
-- additional logos;
-- duplicate clothing boundaries.
+- The whole head including the hair fits inside the outline of the placeholder's head: the top of the hair touches the top of the placeholder, the ears are at its sides, and the chin (or the lower edge of a beard) ends where the placeholder's chin ends. Do not make the head larger than the placeholder.
+- Below the chin, the placeholder's neck becomes the person's bare neck: clearly visible skin between the chin (or beard) and the collar, with natural width, continuing down into the existing collar as on a person who is wearing this jersey.
+- Never let the chin, the beard or the head touch or overlap the collar.
+- The head is upright and faces the camera; the eyes look into the lens.
+- No part of the grey placeholder remains visible: where the head is narrower than the placeholder, paint the studio backdrop.
 
-LIGHTING:
+BACKDROP INSIDE THE EDITABLE REGION
 
-Match the existing studio illumination in Image 1.
+The editable region is larger than the person. Every editable pixel that is not head, hair, ears or neck must show the same plain seamless light grey studio backdrop as the rest of Image 1 (#D3D3D6), continuing it without any visible transition.
 
-Use consistent soft frontal light on the face, neck and exposed arms.
+Never leave any part of the editable region black, dark, transparent or empty, and never outline it. The finished picture must not show a rectangle, box, panel, frame, halo or any edge of the mask: there is one continuous light grey backdrop behind the person.
 
-Natural photographic skin detail.
-Neutral white balance.
-No dramatic shadows.
-No artificial cutout appearance.
+IDENTITY
 
-BACKGROUND:
-
-Preserve the existing background exactly.
-
-Do not copy the background, clothing, pose or camera framing from Image 2.
-
-FINAL OUTPUT:
-
-One realistic official football roster photograph of the person from Image 2, completed within the locked portrait master from Image 1.
-
-The existing jersey remains visually identical.
-
-Modify only masked human anatomy.
-Do not generate any additional garment pixels.`,
-
-	PlayerHead: `TASK: RESTRICTED HEAD AND NECK INPAINTING.
-
-Image 1 is a finished locked football portrait template containing an existing football jersey.
-
-Image 2 is the facial identity reference.
-
-Replace only the masked head and neck regions with the person from Image 2.
-
-The existing football jersey is immutable.
-
-Do not generate, redraw, resize or modify clothing, collar, shoulders, sleeves, logos or fabric.
-
-Preserve the person's identity as accurately as possible:
-
-- original facial geometry and proportions;
-- eye shape, eyebrows and eye spacing;
-- nose, lips, jawline and chin;
-- natural facial asymmetry;
-- hairstyle, hairline and hair colour;
+Preserve the person from Image 2 as accurately as possible:
+- facial geometry, proportions and natural asymmetry;
+- eye shape and spacing, eyebrows;
+- nose, lips, jawline, chin and ears;
+- hairline, hairstyle and hair colour;
 - facial hair;
-- skin tone and texture;
-- apparent age.
+- skin tone, natural skin texture and apparent age.
 
-No beautification.
-No facial slimming.
-No cosmetic retouching.
-No artificial face enhancement.
-No generic replacement face.
+No beautification, no facial slimming, no skin smoothing, no artificial symmetry, no generic substitute face.
 
-Maintain the head scale and anatomical position defined by Image 1.
+LIGHT
 
-The head is upright and facing the camera.
+Soft, even, frontal studio light with neutral white balance, the same as on the jersey in Image 1. The head and neck must look photographed together with the jersey, not pasted in.
 
-Generate a natural visible neck between the chin and the existing jersey collar.
+LOCKED
 
-The neck connects to the collar anatomically.
-Do not move the collar toward the chin.
-Do not enlarge the head to occupy the neck region.
+The jersey is finished and must not change: fabric, pattern, collar, shoulders, sleeves, cuffs, logos and lettering stay exactly as in Image 1. Do not generate, redraw, move, extend or resize any clothing. Everything outside the mask stays unchanged.
 
-Match the existing frontal studio lighting.
+Use Image 2 only for the person's identity. Ignore its clothing, background, framing, lighting and pose.
 
-Use Image 2 only for personal identity.
-Ignore its clothing, background, framing and pose.
+RESULT
 
-Preserve the composition and background of Image 1.
-
-Modify only the masked head and neck pixels.
-
-Everything outside the mask remains unchanged.`,
+One natural official football roster photograph: the person from Image 2 wearing the jersey of Image 1, in front of a uniform light grey studio backdrop.`,
 
 	PlayerMulti: `Image 2 contains multiple people.
 

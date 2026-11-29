@@ -249,8 +249,9 @@ func downgrade(job *ImageJob, msg string) string {
 		job.OutputFormat = ""
 		return "output_format"
 	case job.Background != "" && strings.Contains(m, "background"):
-		job.Background = "" // the master is then cut out by colour instead of by its alpha channel
-		return "background"
+		what := "background=" + job.Background // remembered per value: «opaque» refused must not drop «transparent»
+		job.Background = ""                    // a master is then cut out by colour instead of by its alpha channel
+		return what
 	case len(job.Mask) > 0 && strings.Contains(m, "mask"):
 		job.Mask = nil // the service composites the result itself; the mask only guides the model
 		return "mask"
@@ -271,7 +272,7 @@ func (o *openAI) skipRefused(job *ImageJob) {
 	if o.refused[job.Model+":output_format"] {
 		job.OutputFormat = ""
 	}
-	if o.refused[job.Model+":background"] {
+	if job.Background != "" && o.refused[job.Model+":background="+job.Background] {
 		job.Background = ""
 	}
 	if o.refused[job.Model+":mask"] {

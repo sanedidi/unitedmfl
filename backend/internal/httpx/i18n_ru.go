@@ -569,4 +569,5 @@ var ruMessages = map[string]string{
 	"anatomy, frame yoki head": "anatomy, frame или head",
 	"AI: rasm yuzni aniq qayta yaratish uchun yetarli emas — ": "AI: фото недостаточно для точного воссоздания лица — ",
 	"Etalon foni tekis emas — faqat etalondagi bosh va qo‘llar zonasi chizildi": "Фон эталона неоднородный — нарисованы только зоны головы и рук из эталона",
+	"Model fonni noto‘g‘ri chizdi (qora yoki boshqa rang) — rasmni qayta yarating": "Модель неправильно нарисовала фон (чёрный или другого цвета) — создайте фото заново",
 }

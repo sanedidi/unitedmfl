@@ -585,6 +585,17 @@ func maskPNG(alpha *image.Gray, z Zone, size int) []byte {
 // pictures show nothing but backdrop. Applied to the generated zone it hides
 // a slightly lighter or darker studio grey.
 func backdropShift(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA) [3]int {
+	d, _ := backdropDiff(plate, alpha, z, gen)
+	for i := range d {
+		d[i] = min(max(d[i], -28), 28)
+	}
+	return d
+}
+
+// backdropDiff is the median plate−gen difference over the soft rim of the
+// editable area, where both pictures should show the studio backdrop. ok is
+// false when the rim is too small to measure.
+func backdropDiff(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA) (out [3]int, ok bool) {
 	var d [3][]int
 	r := z.rect().Intersect(plate.Bounds())
 	for y := r.Min.Y; y < r.Max.Y; y += 2 {
@@ -596,27 +607,42 @@ func backdropShift(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA
 			d[0], d[1], d[2] = append(d[0], int(p.R)-int(g.R)), append(d[1], int(p.G)-int(g.G)), append(d[2], int(p.B)-int(g.B))
 		}
 	}
-	var out [3]int
 	if len(d[0]) < 200 {
-		return out
+		return out, false
 	}
 	for i := range d {
 		sort.Ints(d[i])
-		out[i] = min(max(d[i][len(d[i])/2], -28), 28)
+		out[i] = d[i][len(d[i])/2]
 	}
-	return out
+	return out, true
+}
+
+// backdropOK reports whether the model painted the studio backdrop inside the
+// editable area. A black, transparent or coloured fill fails: no tone shift hides it.
+func backdropOK(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA) bool {
+	d, ok := backdropDiff(plate, alpha, z, gen)
+	if !ok {
+		return true
+	}
+	for _, v := range d {
+		if v > 40 || v < -40 {
+			return false
+		}
+	}
+	return true
 }
 
 // composite pastes the generated zone (any size) onto a copy of the plate,
 // weighted by alpha. Everything the alpha does not cover stays the plate's pixel.
-func composite(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA) *image.RGBA {
+// tone: equalise the backdrop tone of gen with the plate first (off when the
+// model repainted the whole backdrop, so there is no seam to hide).
+func composite(plate *image.RGBA, alpha *image.Gray, z Zone, gen *image.RGBA, tone bool) *image.RGBA {
 	out := image.NewRGBA(plate.Bounds())
 	copy(out.Pix, plate.Pix)
 	if gen.Bounds().Dx() != z.W || gen.Bounds().Dy() != z.H {
 		gen = stretch(gen, z.W, z.H)
 	}
-	whole := z.rect() == plate.Bounds() // the model repainted the backdrop itself
-	if s := backdropShift(plate, alpha, z, gen); !whole && s != [3]int{} {
+	if s := backdropShift(plate, alpha, z, gen); tone && s != [3]int{} {
 		adj := image.NewRGBA(gen.Bounds())
 		for i := 0; i < len(gen.Pix); i += 4 {
 			for c := 0; c < 3; c++ {

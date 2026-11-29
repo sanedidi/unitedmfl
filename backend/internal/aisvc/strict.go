@@ -253,8 +253,12 @@ func etalonPrompt(in EtalonInput, k keyColor, logoImage map[int]int, pr KitPromp
 			refs = append(refs, fmt.Sprintf("Image %d is the official artwork of element %d (%s).", n, e.ID, kind))
 			els = append(els, fill(pr.ElementFile, vars))
 		} else {
-			// the transcription stays out: it is diagnostics for the admin, and a
-			// cut-off «…BEKISTAN» would be copied letter by letter
+			// a complete transcription keeps small lettering spelled right; an
+			// incomplete one stays out: «…BEKISTAN» would be copied letter by letter
+			vars["lettering"] = ""
+			if t := strings.Join(strings.Fields(e.Text), " "); t != "" && !strings.ContainsAny(t, "…?") && !strings.Contains(t, "..") {
+				vars["lettering"] = "Its lettering, spelled exactly: «" + t + "»."
+			}
 			els = append(els, fill(pr.ElementPhoto, vars))
 		}
 	}
@@ -465,14 +469,14 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 	// anatomy: the whole frame is sent, the mask is the master's own placeholders
 	// (head and neck with room for hair, arms when the master has them);
 	// frame: everything but the jersey is editable; head: the square around the head
-	full := k.Scope != "head"
+	full, tone := k.Scope != "head", true
 	paint, palpha, src, prompt := Zone{W: plate.Bounds().Dx(), H: plate.Bounds().Dy()}, alpha, plate, pr.Player
 	switch k.Scope {
 	case "head":
 		paint, prompt = z, pr.PlayerHead
 	case "frame":
 		if ba, t, ok := bodyAlpha(plate, alpha); ok {
-			palpha, src = ba, t
+			palpha, src, tone = ba, t, false
 		} else {
 			res.Warnings = append(res.Warnings, "Etalon foni tekis emas — faqat etalondagi bosh va qo‘llar zonasi chizildi")
 		}
@@ -511,7 +515,8 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 		if w != paint.W || h != paint.H {
 			tmpl = stretch(tmpl, w, h)
 		}
-		job := ImageJob{Model: model, Prompt: prompt, W: w, H: h, N: 1, Quality: k.HeadQuality, Complexity: complexity, OutputFormat: "jpeg",
+		// opaque: with «auto» the model may leave the editable area transparent, which a JPEG shows as black
+		job := ImageJob{Model: model, Prompt: prompt, W: w, H: h, N: 1, Quality: k.HeadQuality, Complexity: complexity, OutputFormat: "jpeg", Background: "opaque",
 			Moderation: st.Moderation, People: st.People, Mask: maskRect(palpha, paint, w, h),
 			Refs: []Ref{{Label: "template", Mime: "image/png", Data: encodePNG(tmpl)}, {Label: "person", Mime: "image/jpeg", Data: encodeJPEG(person, 92)}}}
 		var final *image.RGBA
@@ -525,12 +530,21 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 				err = fmt.Errorf("model javobi: %w", err)
 				break
 			}
-			final = composite(plate, palpha, paint, gen)
-			if faceOK(final, z) {
+			if gen.Bounds().Dx() != paint.W || gen.Bounds().Dy() != paint.H {
+				gen = stretch(gen, paint.W, paint.H)
+			}
+			final = composite(plate, palpha, paint, gen, tone)
+			face, bg := faceOK(final, z), !tone || backdropOK(plate, palpha, paint, gen)
+			if face && bg {
 				break
 			}
 			if attempt == k.Retry {
-				res.Warnings = append(res.Warnings, "Yuz zonada aniqlanmadi — rasmni tekshiring")
+				if !face {
+					res.Warnings = append(res.Warnings, "Yuz zonada aniqlanmadi — rasmni tekshiring")
+				}
+				if !bg {
+					res.Warnings = append(res.Warnings, "Model fonni noto‘g‘ri chizdi (qora yoki boshqa rang) — rasmni qayta yarating")
+				}
 			}
 		}
 		if err == nil && final != nil {

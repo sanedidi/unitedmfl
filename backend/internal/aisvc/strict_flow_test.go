@@ -163,8 +163,11 @@ func TestStrictFlow(t *testing.T) {
 			t.Errorf("master prompt lacks %q", want)
 		}
 	}
-	if strings.Contains(p, "UZBEKISTAN") || strings.Contains(p, "«") || strings.Contains(p, "{") {
-		t.Error("transcriptions and unfilled placeholders must not reach the master prompt")
+	if !strings.Contains(p, "Its lettering, spelled exactly: «wildberries».") {
+		t.Error("a completely read element must carry its exact lettering")
+	}
+	if strings.Contains(p, "UZBEKISTAN") || strings.Contains(p, "…") || strings.Contains(p, "{") {
+		t.Error("an element with a logo file carries no transcription; no unfilled placeholders")
 	}
 	if strings.Contains(p, "Karton") || strings.Contains(p, "4. ") {
 		t.Error("the foreign object must not be in the master prompt")
@@ -192,12 +195,12 @@ func TestStrictFlow(t *testing.T) {
 	}
 	h := edits[2]
 	// body scope (default): the model paints the whole frame 1:1
-	if h.fields["quality"] != "high" || h.fields["output_format"] != "jpeg" || h.images != 2 || h.fields["background"] != "" ||
+	if h.fields["quality"] != "high" || h.fields["output_format"] != "jpeg" || h.images != 2 || h.fields["background"] != "opaque" ||
 		h.fields["size"] != itoa(EtalonW)+"x"+itoa(EtalonH) {
 		t.Fatalf("head request: %+v images=%d (zone %+v)", h.fields, h.images, et.Zone)
 	}
 	// the fake master has no arm placeholders: the head-and-neck prompt is used
-	if !strings.HasPrefix(h.fields["prompt"], "TASK: RESTRICTED HEAD AND NECK INPAINTING.") || strings.Contains(h.fields["prompt"], "wildberries") {
+	if !strings.HasPrefix(h.fields["prompt"], "TASK: PAINT A REAL PERSON'S HEAD AND NECK INTO") || strings.Contains(h.fields["prompt"], "wildberries") {
 		t.Fatalf("head prompt: %.80q", h.fields["prompt"])
 	}
 	mask, err := decodeNRGBA(h.mask)
@@ -207,7 +210,8 @@ func TestStrictFlow(t *testing.T) {
 	if head.Usage.Calls != 3 || head.Usage.Output != 3700 || head.Usage.Text != 300 { // analysis + 2 pictures; the refused call costs nothing
 		t.Fatalf("head usage: %+v", head.Usage)
 	}
-	if len(head.Warnings) != 1 || !strings.Contains(head.Warnings[0], "Yuz zonada") {
+	// the fake paints orange everywhere: no face, and the backdrop is not the studio grey
+	if len(head.Warnings) != 2 || !strings.Contains(head.Warnings[0], "Yuz zonada") || !strings.Contains(head.Warnings[1], "fonni noto‘g‘ri") {
 		t.Fatalf("warnings: %v", head.Warnings)
 	}
 	// every jersey pixel of the finished picture is the master's pixel

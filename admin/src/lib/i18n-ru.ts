@@ -3056,4 +3056,5 @@ export const ru: Record<string, string> = {
   "element shablonlarida: raqam, turi, joyi, rasm raqami": "в шаблонах элементов: номер, тип, место, номер изображения",
   "admin yozgan izoh (bir nechta odam)": "пояснение админа (если людей несколько)",
   "O‘zgaruvchilar": "Переменные",
+  "to‘liq o‘qilgan yozuv — «Its lettering, spelled exactly: …»; chala o‘qilgan bo‘lsa bo‘sh": "надпись, прочитанная полностью, — «Its lettering, spelled exactly: …»; если прочитана не вся, пусто",
 };

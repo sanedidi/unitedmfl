@@ -42,7 +42,7 @@ func TestBodyAlpha(t *testing.T) {
 	gen := image.NewRGBA(image.Rect(0, 0, 1024, 1536)) // another size: stretched back
 	draw.Draw(gen, gen.Bounds(), &image.Uniform{color.RGBA{0xE0, 0x20, 0x20, 0xFF}}, image.Point{}, draw.Src)
 	z := Zone{W: w, H: h}
-	final := composite(plate, alpha, z, gen)
+	final := composite(plate, alpha, z, gen, false)
 	for y := inner.Min.Y; y < inner.Max.Y; y++ {
 		for x := inner.Min.X; x < inner.Max.X; x++ {
 			if final.RGBAAt(x, y) != plate.RGBAAt(x, y) {
@@ -88,5 +88,31 @@ func TestBodyAlphaSpecks(t *testing.T) {
 	}
 	if a := alpha.GrayAt(43, 63).Y; a < 200 {
 		t.Fatalf("speck in the backdrop is kept (alpha %d)", a)
+	}
+}
+
+func TestBackdropOK(t *testing.T) {
+	const w, h = 600, 800
+	master, _ := fakeMaster(w, h, color.RGBA{0x08, 0xF0, 0x10, 0xFF}, true)
+	plate, alpha, _, _, err := buildPlate(master, keyByName("green"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := Zone{W: w, H: h}
+	fill := func(c color.RGBA) *image.RGBA {
+		g := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(g, g.Bounds(), &image.Uniform{c}, image.Point{}, draw.Src)
+		return g
+	}
+	if !backdropOK(plate, alpha, z, fill(color.RGBA{0xC8, 0xC8, 0xCC, 0xFF})) { // a little darker: the tone shift hides it
+		t.Fatal("a slightly different grey must pass")
+	}
+	if backdropOK(plate, alpha, z, fill(color.RGBA{0, 0, 0, 0xFF})) {
+		t.Fatal("a black fill around the head must fail")
+	}
+	// with the tone shift the seam of a slightly darker backdrop disappears
+	out := composite(plate, alpha, z, fill(color.RGBA{0xC8, 0xC8, 0xCC, 0xFF}), true)
+	if c := out.RGBAAt(w/2, 4); !near(c, studioGrey, 2) {
+		t.Fatalf("backdrop above the head after tone shift: %v", c)
 	}
 }

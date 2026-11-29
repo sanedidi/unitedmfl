@@ -86,7 +86,7 @@ func plateAndComposite(t *testing.T, transparent bool) {
 	// «generated» zone: solid red. Jersey pixels must come out untouched.
 	gen := image.NewRGBA(image.Rect(0, 0, zone.W, zone.H))
 	draw.Draw(gen, gen.Bounds(), &image.Uniform{color.RGBA{0xFF, 0, 0, 0xFF}}, image.Point{}, draw.Src)
-	out := composite(plate, alpha, zone, gen)
+	out := composite(plate, alpha, zone, gen, true)
 	neckX0, neckX1 := w/2-w*7/100-4, w/2+w*7/100+4
 	changed := 0
 	for y := jersey.Min.Y; y < jersey.Max.Y; y++ {

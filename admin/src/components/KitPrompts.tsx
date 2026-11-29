@@ -20,7 +20,7 @@ function groups(): Group[] {
     { title: tx("3 · Etalon"), meta: tx("rasm modeli · jamoaga 1 marta"), items: [
       { key: "etalon", name: tx("Asosiy prompt"), vars: ["{team_name}", "{reference_image_mapping}", "{chroma_name}", "{chroma_hex}", "{base_description}", "{element_instructions}"], required: ["{element_instructions}"] },
       { key: "element_file", name: tx("Element — logotip fayli bilan"), vars: ["{id}", "{kind}", "{Kind}", "{place}", "{image}"], required: ["{image}"] },
-      { key: "element_photo", name: tx("Element — forma rasmidan"), vars: ["{id}", "{kind}", "{Kind}", "{place}"] },
+      { key: "element_photo", name: tx("Element — forma rasmidan"), vars: ["{id}", "{kind}", "{Kind}", "{place}", "{lettering}"] },
     ] },
     { title: tx("4 · Rasm tahlili"), meta: tx("matn modeli · yuz topilmasa"), items: [
       { key: "analyze_system", name: "System" },
@@ -126,6 +126,7 @@ export function KitPromptsHelp() {
     ["{base_description}", tx("pasportdagi forma tavsifi")],
     ["{element_instructions}", tx("har element uchun 3-qadamdagi element shablonlari")],
     ["{id} {kind} {Kind} {place} {image}", tx("element shablonlarida: raqam, turi, joyi, rasm raqami")],
+    ["{lettering}", tx("to‘liq o‘qilgan yozuv — «Its lettering, spelled exactly: …»; chala o‘qilgan bo‘lsa bo‘sh")],
     ["{admin_person_description}", tx("admin yozgan izoh (bir nechta odam)")],
   ];
   return (
