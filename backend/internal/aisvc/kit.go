@@ -531,12 +531,19 @@ func (s *Service) Describe(ctx context.Context, in DescribeInput) (DescribeResul
 
 // DressInput is one player photo to put into the team kit.
 type DressInput struct {
-	Photo       AssetIn `json:"photo"`
-	Kit         AssetIn `json:"kit"`
-	Team        string  `json:"team"`
-	Player      string  `json:"player"`
-	Description string  `json:"description"`
-	Hint        string  `json:"hint"` // which person, when the photo has several
+	Photo AssetIn `json:"photo"`
+	Kit   AssetIn `json:"kit"` // the raw kit photo; not needed when the master is given
+	// the team's approved master is the jersey reference: clean, upright, in its worn
+	// shape. Base and Elements (from the kit passport) describe it in the prompt.
+	Etalon      *AssetIn        `json:"etalon,omitempty"`
+	EtalonAlpha *AssetIn        `json:"etalon_alpha,omitempty"`
+	Base        string          `json:"base"`
+	Elements    []EtalonElement `json:"elements"`
+
+	Team        string `json:"team"`
+	Player      string `json:"player"`
+	Description string `json:"description"`
+	Hint        string `json:"hint"` // which person, when the photo has several
 	// player numbers: the kit shows one on the front; Number is this person's
 	// ("" for coaching staff → the jersey is shown without a number)
 	NumberOnKit bool   `json:"number_on_kit"`
@@ -552,14 +559,25 @@ type DressResult struct {
 	Analysis *PhotoAnalysis `json:"analysis,omitempty"`
 	Provider string         `json:"provider"`
 	Model    string         `json:"model"`
+	Usage    Usage          `json:"usage"`
 	MS       int64          `json:"ms"`
 	Warnings []string       `json:"warnings"`
 }
 
 // Dress edits the player photo so the player wears the team kit.
 func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error) {
-	if len(in.Photo.Data) == 0 || len(in.Kit.Data) == 0 {
+	master := in.Etalon != nil && len(in.Etalon.Data) > 0
+	if len(in.Photo.Data) == 0 || (len(in.Kit.Data) == 0 && !master) {
 		return DressResult{}, httpx.Validation(map[string]any{"photo": "O‘yinchi rasmi va forma rasmi kerak"})
+	}
+	jersey := Ref{Label: "jersey", Mime: in.Kit.Mime, Data: in.Kit.Data}
+	if master {
+		ref, err := jerseyReference(in.Etalon.Data, in.EtalonAlpha)
+		if err != nil {
+			return DressResult{}, httpx.BadRequest("Etalon: " + err.Error())
+		}
+		jersey = Ref{Label: "jersey", Mime: "image/png", Data: ref}
+		in.Description = etalonDescription(in.Base, in.Elements)
 	}
 	st, err := s.st.settings(ctx)
 	if err != nil {
@@ -572,6 +590,7 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 	k := st.Kit
 	res := DressResult{Warnings: []string{}}
 	start := time.Now()
+	ctx, used := withUsage(ctx)
 	hint := strings.TrimSpace(in.Hint)
 	var a *PhotoAnalysis
 	if k.Analyze {
@@ -584,12 +603,12 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 	if a != nil {
 		if a.People > 1 && hint == "" {
 			rasmHolati(k, a, "", isFrontalTemplate(k.Prompt))
-			res.Status, res.Analysis, res.MS = "multi", a, time.Since(start).Milliseconds()
+			res.Status, res.Analysis, res.Usage, res.MS = "multi", a, used(), time.Since(start).Milliseconds()
 			return res, nil
 		}
 		if a.People == 0 || !a.FaceVisible {
 			rasmHolati(k, a, hint, isFrontalTemplate(k.Prompt))
-			res.Status, res.Analysis, res.MS = "noface", a, time.Since(start).Milliseconds()
+			res.Status, res.Analysis, res.Usage, res.MS = "noface", a, used(), time.Since(start).Milliseconds()
 			return res, nil
 		}
 	}
@@ -601,7 +620,7 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 	w, h := kitOutputSize(k, a, in.Photo.Data)
 	prompt := kitPrompt(k, strings.TrimSpace(in.Team), strings.TrimSpace(in.Player), strings.TrimSpace(in.Description), holati)
 	prompt = strings.ReplaceAll(prompt, "{raqam}", strings.TrimSpace(in.Number))
-	refs := []Ref{{Label: "person", Mime: in.Photo.Mime, Data: in.Photo.Data}, {Label: "jersey", Mime: in.Kit.Mime, Data: in.Kit.Data}}
+	refs := []Ref{{Label: "person", Mime: in.Photo.Mime, Data: in.Photo.Data}, jersey}
 	var lastErr error
 	for _, name := range order {
 		c, _, err := s.st.credentials(ctx, name)
@@ -619,7 +638,7 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 				res.Warnings = append(res.Warnings, "WebP kodlovchi topilmadi — JPEG saqlandi")
 			}
 			res.Status, res.Image, res.Provider, res.Model = "done", &out, name, model
-			res.MS = time.Since(start).Milliseconds()
+			res.Usage, res.MS = used(), time.Since(start).Milliseconds()
 			return res, nil
 		}
 		lastErr = err
@@ -629,6 +648,65 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 		}
 	}
 	return DressResult{}, lastErr
+}
+
+// jerseyReference turns the approved master into the jersey reference of the free
+// mode: the jersey alone on the plain backdrop, the grey placeholders wiped.
+func jerseyReference(plateData []byte, alphaIn *AssetIn) ([]byte, error) {
+	plate, err := decodeRGBA(plateData)
+	if err != nil {
+		return nil, err
+	}
+	if alphaIn != nil && len(alphaIn.Data) > 0 {
+		if img, _, derr := image.Decode(bytes.NewReader(alphaIn.Data)); derr == nil && img.Bounds().Size() == plate.Bounds().Size() {
+			if _, clean, ok := bodyAlpha(plate, toGray(img)); ok {
+				plate = clean
+			}
+		}
+	}
+	return encodePNG(plate), nil
+}
+
+// completeText returns a transcription only when it was read completely: an
+// incomplete one («…BEKISTAN») would be copied letter by letter.
+func completeText(t string) string {
+	t = strings.Join(strings.Fields(t), " ")
+	if t == "" || strings.ContainsAny(t, "…?") || strings.Contains(t, "..") {
+		return ""
+	}
+	return t
+}
+
+// etalonDescription fills {forma_tavsifi} when the master is the jersey reference.
+func etalonDescription(base string, els []EtalonElement) string {
+	var b strings.Builder
+	b.WriteString("IMAGE 2 is the approved master of this jersey: the jersey in its worn shape, seen from the front on a plain light grey background, with no person inside it.")
+	if base = strings.TrimSpace(base); base != "" {
+		b.WriteString(" " + strings.TrimRight(base, ". ") + ".")
+	}
+	var list []string
+	for _, e := range els {
+		if e.Kind == "number" {
+			continue
+		}
+		kind, place := kindWords[e.Kind], placeWords[e.Place]
+		if kind == "" {
+			kind = kindWords["other"]
+		}
+		if place == "" {
+			place = "where IMAGE 2 shows it"
+		}
+		item := kind
+		if t := completeText(e.Text); t != "" {
+			item += " «" + t + "»"
+		}
+		list = append(list, item+" — "+strings.ReplaceAll(place, "Image 1", "IMAGE 2"))
+	}
+	if len(list) > 0 {
+		b.WriteString(" It carries exactly these elements (left and right as the viewer sees IMAGE 2): " + strings.Join(list, "; ") + ".")
+	}
+	b.WriteString(" Copy the jersey from IMAGE 2 precisely: the same fabric pattern, collar and cuffs, and every element with its exact artwork, lettering, colours, size and position. Add nothing that IMAGE 2 does not show. The empty collar and sleeve openings of IMAGE 2 are filled by the person's neck and arms.")
+	return b.String()
 }
 
 func (s *Service) analyze(ctx context.Context, st Settings, order []string, photo AssetIn) (*PhotoAnalysis, error) {

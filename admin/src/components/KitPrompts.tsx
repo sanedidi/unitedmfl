@@ -26,7 +26,7 @@ function groups(): Group[] {
       { key: "analyze_system", name: "System" },
       { key: "analyze_user", name: "User" },
     ] },
-    { title: tx("5 · O‘yinchi rasmi"), meta: tx("rasm modeli · har o‘yinchi"), items: [
+    { title: tx("5 · O‘yinchi rasmi"), meta: tx("rasm modeli · har o‘yinchi · faqat qat‘iy rejimda"), items: [
       { key: "player", name: tx("Bosh, bo‘yin va qo‘llar") },
       { key: "player_head", name: tx("Faqat bosh va bo‘yin") },
       { key: "player_multi", name: tx("Bir nechta odam bo‘lsa"), vars: ["{admin_person_description}"], required: ["{admin_person_description}"] },
@@ -50,7 +50,7 @@ export function KitPromptsCard({ prompts, defaults, err, onChange }: {
   return (
     <div className="card">
       <div className="card-head">
-        <h3>{tx("Promptlar — qat‘iy rejim")}</h3>
+        <h3>{tx("Promptlar — pasport, etalon, o‘yinchi")}</h3>
         <span className="muted small">{tx("12 ta")}{changed > 0 && ` · ${tx("o‘zgartirilgan:")} ${changed}`}</span>
       </div>
       <div className="card-pad stack" style={{ gap: 0 }}>

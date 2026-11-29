@@ -53,6 +53,16 @@ type kitSettings struct {
 
 func (k kitSettings) strict() bool { return k.Mode == "strict" }
 
+// srcTag marks which per-person step made a picture: strict (the person painted
+// into the master) or free (the whole portrait generated from the master as the
+// jersey reference). A change of the mode makes earlier pictures outdated.
+func (k kitSettings) srcTag() string {
+	if k.strict() {
+		return "v2"
+	}
+	return "free"
+}
+
 type kitWorker struct {
 	wake    chan struct{}
 	mu      sync.Mutex
@@ -118,7 +128,7 @@ func num(m map[string]any, k string) int64 {
 	return int64(v)
 }
 
-// teamKitChanged: a new or replaced kit gets a description and dresses the squad and staff.
+// teamKitChanged: a new or replaced kit gets its passport; the squad is dressed once the master is approved.
 func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 	kit := str(cur, "kit_url")
 	if kit == str(old, "kit_url") {
@@ -129,7 +139,6 @@ func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 		s.kit.cancel(s.kitStopTeam(context.Background(), id))
 		return
 	}
-	descEdited := old != nil && str(cur, "kit_description") != str(old, "kit_description")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -137,24 +146,13 @@ func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 		if !ok {
 			return
 		}
-		if cfg.strict() {
-			// nobody is dressed until the admin approves the master; the passport is two cheap text calls
-			s.kit.cancel(s.kitStopTeam(ctx, id))
-			if cfg.AutoOnKit {
-				if err := s.kitPassportBuild(ctx, id); err != nil {
-					slog.Warn("kit passport failed", "team", id, "err", err)
-				}
-			}
-			return
-		}
-		if cfg.Describe && !descEdited {
-			if _, err := s.kitDescribe(ctx, id); err != nil {
-				slog.Warn("kit describe failed", "team", id, "err", err)
-			}
-		}
+		// in both modes nobody is dressed until the admin approves the master
+		// (strict paints into it, free uses it as the jersey reference);
+		// the passport is two cheap text calls
+		s.kit.cancel(s.kitStopTeam(ctx, id))
 		if cfg.AutoOnKit {
-			if _, err := s.kitQueueTeam(ctx, id, false); err != nil {
-				slog.Warn("kit queue failed", "team", id, "err", err)
+			if err := s.kitPassportBuild(ctx, id); err != nil {
+				slog.Warn("kit passport failed", "team", id, "err", err)
 			}
 		}
 	}()
@@ -191,10 +189,7 @@ func kitPhotoChanged(tbl string) func(s *Server, id int64, old, cur map[string]a
 			if !ok || !cfg.AutoOnPlayer {
 				return
 			}
-			ready := ``
-			if cfg.strict() {
-				ready = ` AND t.kit_etalon_status='approved'`
-			}
+			ready := ` AND t.kit_etalon_status='approved'`
 			res, err := s.DB.ExecContext(ctx, `UPDATE `+tbl+` p SET kit_status='queued', kit_updated_at=now()
 				FROM teams t WHERE p.id=$1 AND t.id=p.team_id AND t.kit_url<>'' AND p.photo_url<>''`+ready, id)
 			if err == nil {
@@ -220,17 +215,18 @@ func (s *Server) kitQueueTeam(ctx context.Context, team int64, includeApproved b
 	if includeApproved {
 		cond = `AND kit_status <> 'running'`
 	}
-	team2 := `kit_url<>''`
-	if cfg, _, ok := s.kitConfig(ctx); ok && cfg.strict() {
-		team2 += ` AND kit_etalon_status='approved'`
-		if cfg.Reuse { // made from this very master and photo already: no new request, no tokens
-			cond += ` AND NOT (kit_photo_url<>'' AND kit_status IN ('review','approved') AND kit_src = (SELECT kit_etalon_url FROM teams WHERE id=$1) || '|' || photo_url || '|v2')`
+	team2 := `kit_url<>'' AND kit_etalon_status='approved'`
+	tag := ""
+	if cfg, _, ok := s.kitConfig(ctx); ok {
+		tag = cfg.srcTag()
+		if cfg.Reuse { // made from this very master and photo in this mode already: no new request, no tokens
+			cond += ` AND NOT (kit_photo_url<>'' AND kit_status IN ('review','approved') AND kit_src = (SELECT kit_etalon_url FROM teams WHERE id=$1) || '|' || photo_url || '|' || $2)`
 		}
 	}
 	var total int64
 	for _, tbl := range kitTables {
 		res, err := s.DB.ExecContext(ctx, `UPDATE `+tbl+` SET kit_status = CASE WHEN photo_url='' THEN 'skipped' ELSE 'queued' END,
-			kit_error='', kit_updated_at=now() WHERE team_id=$1 AND EXISTS (SELECT 1 FROM teams WHERE id=$1 AND `+team2+`) `+cond, team)
+			kit_error='', kit_updated_at=now() WHERE team_id=$1 AND $2::text IS NOT NULL /* keeps $2 bound without reuse */ AND EXISTS (SELECT 1 FROM teams WHERE id=$1 AND `+team2+`) `+cond, team, tag)
 		if err != nil {
 			return total, err
 		}
@@ -291,37 +287,9 @@ func (s *Server) kitDescribe(ctx context.Context, team int64) (kitDescription, e
 	return out, err
 }
 
-// kitDescVersion: descriptions older than this are written again once (number detection).
+// kitDescVersion marks descriptions written by this version. Since the kit
+// passport the description is not sent to the image model any more.
 const kitDescVersion = 2
-
-// redescribeOldKits refreshes kit descriptions written by an older version.
-func (s *Server) redescribeOldKits(ctx context.Context) {
-	cfg, _, ok := s.kitConfig(ctx)
-	if !ok || !cfg.Describe || cfg.strict() { // strict mode has the passport instead of the description
-		return
-	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM teams WHERE kit_url<>'' AND kit_desc_version < $1`, kitDescVersion)
-	if err != nil {
-		return
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	for _, id := range ids {
-		c, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		if _, err := s.kitDescribe(c, id); err != nil {
-			slog.Warn("kit re-describe failed", "team", id, "err", err)
-		} else {
-			slog.Info("kit re-described", "team", id)
-		}
-		cancel()
-	}
-}
 
 type kitDescription struct {
 	Description   string `json:"kit_description"`
@@ -370,7 +338,6 @@ func (s *Server) StartKitWorker(ctx context.Context) {
 	for _, tbl := range kitTables {
 		_, _ = s.DB.ExecContext(ctx, `UPDATE `+tbl+` SET kit_status='queued' WHERE kit_status='running'`)
 	}
-	go s.redescribeOldKits(ctx)
 	for i := 0; i < 2; i++ {
 		go func() {
 			tick := time.NewTicker(10 * time.Second)
@@ -397,9 +364,9 @@ type kitJob struct {
 	team, kitURL, description string
 	number, numberStyle       string
 	kitHasNumber              bool
-	// strict mode: the team's master
+	// the team's master and passport
 	etalonURL, etalonAlpha, etalonStatus string
-	etalonZone                           []byte
+	etalonZone, passport                 []byte
 }
 
 // kitResult is what one processed person is saved with.
@@ -423,9 +390,9 @@ func (s *Server) kitClaim(ctx context.Context, tbl string) (kitJob, error) {
 		WHERE p.id = (SELECT id FROM `+tbl+` WHERE kit_status='queued' ORDER BY kit_updated_at NULLS FIRST, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		  AND t.id = p.team_id
 		RETURNING p.id, p.full_name, `+role+`, `+number+`, p.photo_url, p.kit_hint, t.name, t.kit_url, t.kit_description, t.kit_has_number, t.kit_number_style,
-			t.kit_etalon_url, t.kit_etalon_alpha_url, t.kit_etalon_status, coalesce(t.kit_etalon_zone, 'null'::jsonb)`).
+			t.kit_etalon_url, t.kit_etalon_alpha_url, t.kit_etalon_status, coalesce(t.kit_etalon_zone, 'null'::jsonb), coalesce(t.kit_passport, 'null'::jsonb)`).
 		Scan(&j.id, &j.name, &j.role, &j.number, &j.photo, &j.hint, &j.team, &j.kitURL, &j.description, &j.kitHasNumber, &j.numberStyle,
-			&j.etalonURL, &j.etalonAlpha, &j.etalonStatus, &j.etalonZone)
+			&j.etalonURL, &j.etalonAlpha, &j.etalonStatus, &j.etalonZone, &j.passport)
 	return j, err
 }
 
@@ -463,7 +430,7 @@ func (s *Server) kitNext(ctx context.Context) bool {
 	if cfg, _, ok := s.kitConfig(jctx); ok && cfg.strict() {
 		res = s.kitProcessStrict(jctx, j)
 	} else {
-		res.status, res.url, res.errMsg, res.analysis, res.model = s.kitProcess(jctx, j)
+		res = s.kitProcess(jctx, j)
 	}
 	if errors.Is(jctx.Err(), context.DeadlineExceeded) {
 		res.status, res.errMsg = "error", "Vaqt tugadi — qayta urinib ko‘ring"
@@ -485,19 +452,28 @@ func nullJSON(b json.RawMessage) any {
 	return []byte(b)
 }
 
-func (s *Server) kitProcess(ctx context.Context, j kitJob) (status, url, errMsg string, analysis json.RawMessage, model string) {
+// kitProcess generates the whole portrait (free mode). The team's approved master
+// is the jersey reference: clean, upright and in its worn shape, unlike the raw kit photo.
+func (s *Server) kitProcess(ctx context.Context, j kitJob) kitResult {
 	if j.kitURL == "" {
-		return "cancelled", "", "", nil, ""
+		return kitResult{status: "cancelled"}
 	}
 	if j.photo == "" {
-		return "skipped", "", "", nil, ""
+		return kitResult{status: "skipped"}
+	}
+	if j.etalonStatus != "approved" || j.etalonURL == "" {
+		return kitResult{status: "error", errMsg: "Etalon tasdiqlanmagan — jamoa sahifasida forma etalonini tasdiqlang"}
 	}
 	if j.tbl == tPlayers && j.kitHasNumber && j.number == "" {
-		return "error", "", "Raqam kiritilmagan — jamoa formasida o‘yinchi raqami bor. Raqamni kiriting va saqlang.", nil, ""
+		return kitResult{status: "error", errMsg: "Raqam kiritilmagan — jamoa formasida o‘yinchi raqami bor. Raqamni kiriting va saqlang."}
 	}
-	assets, warnings := s.loadAssets(ctx, []aiAsset{{Kind: "url", URL: j.photo, Label: "photo"}, {Kind: "url", URL: j.kitURL, Label: "kit"}})
-	if len(assets) != 2 {
-		return "error", "", "Rasmni o‘qib bo‘lmadi: " + strings.Join(warnings, "; "), nil, ""
+	want := []aiAsset{{Kind: "url", URL: j.photo, Label: "photo"}, {Kind: "url", URL: j.etalonURL, Label: "etalon"}}
+	if j.etalonAlpha != "" {
+		want = append(want, aiAsset{Kind: "url", URL: j.etalonAlpha, Label: "etalon maskasi"})
+	}
+	assets, warnings := s.loadAssets(ctx, want)
+	if len(assets) != len(want) {
+		return kitResult{status: "error", errMsg: "Rasmni o‘qib bo‘lmadi: " + strings.Join(warnings, "; ")}
 	}
 	person := j.name
 	if j.tbl == tStaff {
@@ -507,40 +483,67 @@ func (s *Server) kitProcess(ctx context.Context, j kitJob) (status, url, errMsg 
 		}
 		person = fmt.Sprintf("%s %s (coaching staff of the team)", role, j.name)
 	}
-	raw, err := s.aiCall(ctx, http.MethodPost, "/v1/kit/dress", map[string]any{
-		"photo": assets[0], "kit": assets[1], "team": j.team, "player": person, "description": j.description, "hint": j.hint,
+	body := map[string]any{
+		"photo": assets[0], "etalon": assets[1], "team": j.team, "player": person, "hint": j.hint,
 		"number_on_kit": j.kitHasNumber, "number_style": j.numberStyle, "number": j.number, "staff": j.tbl == tStaff,
-	})
+	}
+	if len(assets) > 2 {
+		body["etalon_alpha"] = assets[2]
+	}
+	var p kitPassport
+	if len(j.passport) > 0 && json.Unmarshal(j.passport, &p) == nil {
+		type el struct {
+			ID    int    `json:"id"`
+			Kind  string `json:"kind"`
+			Text  string `json:"text"`
+			Place string `json:"place"`
+		}
+		els := []el{}
+		for _, e := range p.Elements {
+			if e.onKit() && e.Kind != "number" {
+				els = append(els, el{ID: e.ID, Kind: e.Kind, Text: e.Text, Place: e.Place})
+			}
+		}
+		body["base"], body["elements"] = p.Base, els
+	}
+	raw, err := s.aiCall(ctx, http.MethodPost, "/v1/kit/dress", body)
 	if err != nil {
 		var he *httpx.Error
 		if errors.As(err, &he) {
-			return "error", "", he.Message, nil, ""
+			return kitResult{status: "error", errMsg: he.Message}
 		}
-		return "error", "", err.Error(), nil, ""
+		return kitResult{status: "error", errMsg: err.Error()}
 	}
 	var res struct {
 		Status   string          `json:"status"`
 		Image    *aiImagesImage  `json:"image"`
 		Analysis json.RawMessage `json:"analysis"`
 		Model    string          `json:"model"`
+		Usage    json.RawMessage `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return "error", "", "AI-servis javobi noto‘g‘ri", nil, ""
+		return kitResult{status: "error", errMsg: "AI-servis javobi noto‘g‘ri"}
 	}
+	out := kitResult{analysis: res.Analysis, usage: res.Usage}
 	switch res.Status {
 	case "multi":
-		return "multi", "", "Rasmda bir nechta odam — kim ekanini belgilang", res.Analysis, ""
+		out.status, out.errMsg = "multi", "Rasmda bir nechta odam — kim ekanini belgilang"
+		return out
 	case "noface":
-		return "error", "", "Yuz ko‘rinmaydi yoki juda kichik — boshqa rasm yuklang", res.Analysis, ""
+		out.status, out.errMsg = "error", "Yuz ko‘rinmaydi yoki juda kichik — boshqa rasm yuklang"
+		return out
 	}
 	if res.Image == nil || len(res.Image.Data) == 0 {
-		return "error", "", "AI-servis rasm qaytarmadi", res.Analysis, ""
+		out.status, out.errMsg = "error", "AI-servis rasm qaytarmadi"
+		return out
 	}
 	u, err := s.saveAIImage(res.Image.Mime, res.Image.Data)
 	if err != nil {
-		return "error", "", "Rasmni saqlab bo‘lmadi", res.Analysis, ""
+		out.status, out.errMsg = "error", "Rasmni saqlab bo‘lmadi"
+		return out
 	}
-	return "review", u, "", res.Analysis, res.Model
+	out.status, out.url, out.model, out.src = "review", u, res.Model, kitSrc(j.etalonURL, j.photo, "free")
+	return out
 }
 
 // aiImagesImage is one picture from the AI service (base64 data in JSON).
@@ -581,7 +584,7 @@ func kitPersonSelect(tbl string) string {
 	}
 	return `SELECT p.id, p.full_name, ` + extra + `, p.team_id, p.photo_url, p.kit_photo_url, p.kit_approved_url, p.kit_status, p.kit_error,
 	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, coalesce(t.kit_url,'')<>'', p.kit_usage,
-	p.kit_src<>'' AND p.kit_src = coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|v2'
+	p.kit_src<>'' AND p.kit_src IN (coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|v2', coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|free')
 	FROM ` + tbl + ` p LEFT JOIN teams t ON t.id=p.team_id`
 }
 
@@ -782,13 +785,11 @@ func (s *Server) kitTeamAction(action string) http.HandlerFunc {
 				httpx.Fail(w, r, httpx.Validation(map[string]any{"kit_url": "Avval forma rasmini yuklang va saqlang"}))
 				return
 			}
-			if cfg, _, ok := s.kitConfig(r.Context()); ok && cfg.strict() {
-				var st string
-				_ = s.DB.QueryRowContext(r.Context(), `SELECT kit_etalon_status FROM teams WHERE id=$1`, id).Scan(&st)
-				if st != "approved" {
-					httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "no_etalon", "Avval forma etalonini tasdiqlang"))
-					return
-				}
+			var st string
+			_ = s.DB.QueryRowContext(r.Context(), `SELECT kit_etalon_status FROM teams WHERE id=$1`, id).Scan(&st)
+			if st != "approved" { // both modes take the jersey from the approved master
+				httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "no_etalon", "Avval forma etalonini tasdiqlang"))
+				return
 			}
 			n, err = s.kitQueueTeam(r.Context(), id, true)
 		case "stop":

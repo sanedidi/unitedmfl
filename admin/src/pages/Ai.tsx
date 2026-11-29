@@ -255,7 +255,7 @@ function SettingsTab() {
       <div className="edit-layout">
         <div className="stack" style={{ gap: 24 }}>
           <KitSettingsCard kit={s.kit} err={err} onChange={(kit) => set({ kit })} />
-          {s.kit.mode !== "free" && s.kit.prompts && (
+          {s.kit.prompts && (
             <KitPromptsCard prompts={s.kit.prompts} defaults={s.kit_prompt_defaults} err={err} onChange={(prompts) => set({ kit: { ...s.kit, prompts } })} />
           )}
           <div className="card">
@@ -362,7 +362,7 @@ function SettingsTab() {
         </div>
 
         <aside className="stack" style={{ gap: 24 }}>
-          {s.kit.mode !== "free" && <KitPromptsHelp />}
+          <KitPromptsHelp />
           <div className="card">
             <div className="card-head"><h3>{tx("Assetlar")}</h3></div>
             <div className="card-pad stack" style={{ gap: 12 }}>
@@ -480,10 +480,10 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
     ["auto_on_player", tx("Yangi o‘yinchi va murabbiy rasmiga avtomatik"), tx("Etalon tasdiqlangan bo‘lsa, rasm yuklanganda darhol yaratiladi")],
     ["analyze", tx("Yuz topilmasa — AI tahlili"), tx("Odatda yuz serverda topiladi (0 token). Afisha yoki nostandart rasmda bitta matn so‘rovi yuboriladi")],
   ] : [
-    ["auto_on_kit", tx("Forma yuklanganda avtomatik kiyintirish"), tx("Jamoadagi barcha rasmli o‘yinchilar va murabbiylar navbatga qo‘yiladi")],
-    ["auto_on_player", tx("Yangi o‘yinchi va murabbiy rasmiga avtomatik"), tx("Rasm yuklanganda jamoa formasi bilan yaratiladi")],
-    ["describe", tx("Forma tavsifini AI tuzadi"), tx("Forma rasmidan matn tavsif — promptdagi {forma_tavsifi}")],
+    ["auto_on_kit", tx("Forma yuklanganda pasportni avtomatik tuzish"), tx("2 ta matn so‘rovi; rasm yaratilmaydi. Etalonni admin o‘zi yaratadi va tasdiqlaydi")],
+    ["auto_on_player", tx("Yangi o‘yinchi va murabbiy rasmiga avtomatik"), tx("Etalon tasdiqlangan bo‘lsa, rasm yuklanganda darhol yaratiladi")],
     ["analyze", tx("Rasm tahlili — generatsiyadan oldin"), tx("Afisha/grafika, bir nechta odam, allaqachon formada, yuz ko‘rinmasligi aniqlanadi")],
+    ["reuse", tx("O‘zgarmagan rasmni qayta yaratmaslik"), tx("Rasm ham, etalon ham o‘zgarmagan bo‘lsa «Hammasini kiyintirish» so‘rov yubormaydi")],
   ];
   return (
     <div className="card">
@@ -491,7 +491,7 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
       <div className="card-pad stack" style={{ gap: 16 }}>
         <Field label={tx("Rejim")} hint={strict
           ? tx("Forma bir marta etalonga aylanadi va admin uni tasdiqlaydi. AI har bir o‘yinchi uchun odamni chizadi — bosh, bo‘yin va qo‘llar; forma va homiy logotiplari o‘zgarmaydi.")
-          : tx("Eski usul: AI butun rasmni (formani ham) har bir o‘yinchi uchun qaytadan chizadi — logotiplar rasmdan rasmga farq qilishi mumkin.")} error={err["kit.mode"]}>
+          : tx("AI har bir o‘yinchi uchun butun rasmni yaratadi — odam tabiiy chiqadi. Forma tasdiqlangan etalondan namuna sifatida olinadi va qayta chiziladi, shuning uchun mayda logotiplar rasmdan rasmga biroz farq qilishi mumkin.")} error={err["kit.mode"]}>
           <div className="seg seg-wide">
             <button type="button" aria-pressed={strict} onClick={() => set({ mode: "strict" })}>{tx("Qat‘iy — etalon + bosh")}</button>
             <button type="button" aria-pressed={!strict} onClick={() => set({ mode: "free" })}>{tx("Erkin — to‘liq generatsiya")}</button>
@@ -557,6 +557,11 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
               <option value="high">{tx("Yuqori")}</option><option value="medium">{tx("O‘rta")}</option><option value="low">{tx("Past")}</option>
             </select>
           </Field>
+          <Field label={tx("Etalon sifati")} hint={tx("Jamoaga bir marta yaratiladi, shuning uchun eng yuqori sifat")} error={err["kit.etalon_quality"]}>
+            <select className="select" value={kit.etalon_quality} onChange={(e) => set({ etalon_quality: e.target.value as AiSettings["kit"]["etalon_quality"] })}>
+              <option value="high">high</option><option value="xhigh">xhigh</option><option value="max">{tx("max — tavsiya")}</option>
+            </select>
+          </Field>
           <Field label={tx("Natija o‘lchami")} error={err["kit.size"]}>
             <select className="select" value={kit.size} onChange={(e) => set({ size: e.target.value as AiSettings["kit"]["size"] })}>
               <option value="original">{tx("Asl rasm nisbatida (uzun tomoni 1600)")}</option><option value="portrait">{tx("Portret 3:4 · 1200×1600")}</option>
@@ -582,6 +587,7 @@ function KitSettingsCard({ kit, err, onChange }: { kit: AiSettings["kit"]; err: 
           <div className="grow" />
           <button type="button" className="link-btn" onClick={() => set({ prompt: "" })} title={tx("Saqlaganda standart shablon qo‘yiladi")}>{tx("Standartga qaytarish")}</button>
         </div>
+        <span className="muted small">{tx("{forma_tavsifi} tasdiqlangan etalon va forma pasportidan avtomatik tuziladi; 2-rasm (IMAGE 2) — etalon.")}</span>
         </>}
         <div className="row muted small" style={{ alignItems: "flex-start" }}><I.lock size={16} />{" "}{tx("Natija avtomatik saytga chiqmaydi: admin jamoa yoki o‘yinchi sahifasida tasdiqlaydi. Asl rasmlar saqlanadi.")}</div>
       </div>

@@ -49,7 +49,13 @@ func TestTeamKitFlow(t *testing.T) {
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/settings":
-			io.WriteString(w, `{"provider":"openai","image_model":{"openai":"gpt-image-2.5-sunburst"},"kit":{"auto_on_kit":true,"auto_on_player":true,"describe":true,"quality":"high"}}`)
+			io.WriteString(w, `{"provider":"openai","image_model":{"openai":"gpt-image-2.5-sunburst"},"kit":{"mode":"free","auto_on_kit":true,"auto_on_player":true,"describe":true,"quality":"high"}}`)
+		case "/v1/kit/passport":
+			io.WriteString(w, `{"rotation":0,"base":"Oq forma, yashil yoqa","elements":[{"id":1,"kind":"sponsor","text":"ACME","place":"chest_middle","readable":"yes","cut_off":false,"foreign":false,"note":""}],"issues":[],"number_visible":false,"number_style":"","usage":{"calls":2,"total_tokens":2000}}`)
+		case "/v1/kit/etalon":
+			png := map[string]any{"mime": "image/png", "data": tinyPNG(), "width": 1200, "height": 1600}
+			json.NewEncoder(w).Encode(map[string]any{"plate": png, "alpha": png, "zone": map[string]int{"x": 0, "y": 0, "w": 816, "h": 816, "face": 200},
+				"exact": true, "model": "gpt-image-2.5-sunburst", "quality": "max", "usage": map[string]int{"calls": 1, "total_tokens": 9000}})
 		case "/v1/kit/describe":
 			mu.Lock()
 			describes++
@@ -65,7 +71,7 @@ func TestTeamKitFlow(t *testing.T) {
 				io.WriteString(w, `{"status":"multi","analysis":{"people":3,"face_visible":true},"warnings":[]}`)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"status": "done", "model": "gpt-image-2.5-sunburst",
+			json.NewEncoder(w).Encode(map[string]any{"status": "done", "model": "gpt-image-2.5-sunburst", "usage": map[string]int{"calls": 1, "total_tokens": 6000},
 				"image":    map[string]any{"mime": "image/png", "data": tinyPNG(), "width": 1200, "height": 1600},
 				"analysis": map[string]any{"people": 1, "face_visible": true, "graphic": in["player"] == "Afisha Odam", "studio": in["player"] == "Afisha Odam"}})
 		default:
@@ -76,7 +82,6 @@ func TestTeamKitFlow(t *testing.T) {
 
 	cfg := &config.Config{UploadDir: upload, AIServiceURL: ai.URL, AIInternalToken: "tok-1234567890abcdef", WebInternalURL: "http://127.0.0.1:9", JWTSecret: []byte("test-secret-test-secret-test-secret!!"), AccessTTL: time.Hour}
 	s := New(conn, cfg)
-	conn.Exec(`UPDATE teams SET kit_desc_version=2`) // leftovers of earlier runs are not re-described here
 	s.StartKitWorker(ctx)
 	h := s.Routes()
 	tok, _, _ := s.Tokens.Sign(uid, "admin", "Admin")
@@ -109,9 +114,16 @@ func TestTeamKitFlow(t *testing.T) {
 	}
 	type view struct {
 		Team struct {
-			KitURL      string `json:"kit_url"`
-			Description string `json:"kit_description"`
+			KitURL         string `json:"kit_url"`
+			Description    string `json:"kit_description"`
+			PassportStatus string `json:"kit_passport_status"`
+			EtalonStatus   string `json:"kit_etalon_status"`
+			EtalonError    string `json:"kit_etalon_error"`
 		} `json:"team"`
+		Tokens struct {
+			People int `json:"people"`
+			Count  int `json:"count"`
+		} `json:"tokens"`
 		Players []kp           `json:"players"`
 		Staff   []kp           `json:"staff"`
 		Counts  map[string]int `json:"counts"`
@@ -159,20 +171,47 @@ func TestTeamKitFlow(t *testing.T) {
 	if v := wait(); len(dressed) != 0 || v.Counts["review"] != 0 {
 		t.Fatalf("no kit yet, nothing may be generated: %d %+v", len(dressed), v.Counts)
 	}
-	// uploading the kit describes it and dresses the squad
+	// uploading the kit builds its passport; nobody is dressed before the master is approved,
+	// in the free mode too: the master is the jersey reference
 	if c := call("PATCH", "/admin/teams/"+idStr(team.ID), map[string]any{"kit_url": "/uploads/images/kit.png"}, nil); c != 200 {
 		t.Fatal(c)
 	}
 	var v view
-	for i := 0; i < 100; i++ {
-		v = wait()
-		if v.Counts["review"] == 3 && v.Counts["multi"] == 1 {
-			break
+	until := func(what string, ok func(view) bool) {
+		t.Helper()
+		for i := 0; i < 200; i++ {
+			v = view{}
+			call("GET", "/admin/teams/"+idStr(team.ID)+"/kit", nil, &v)
+			if ok(v) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		time.Sleep(50 * time.Millisecond)
+		t.Fatalf("%s: %+v %+v", what, v.Team, v.Counts)
 	}
-	if v.Team.Description != "Oq forma, yashil yoqa" || v.Counts["review"] != 3 || v.Counts["multi"] != 1 || v.Counts["skipped"] != 1 || describes != 1 || len(v.Staff) != 1 || v.Staff[0].Status != "review" {
-		t.Fatalf("after kit: %+v %+v describes=%d", v.Team, v.Counts, describes)
+	until("passport", func(v view) bool { return v.Team.PassportStatus == "ready" })
+	if len(dressed) != 0 || v.Counts["review"] != 0 {
+		t.Fatalf("no master yet, nothing may be generated: %d %+v", len(dressed), v.Counts)
+	}
+	var nq struct{ Players int64 }
+	if c := call("POST", "/admin/teams/"+idStr(team.ID)+"/kit/run", nil, &nq); c != 409 {
+		t.Fatalf("run without a master must be refused: %d", c)
+	}
+	if c := call("POST", "/admin/teams/"+idStr(team.ID)+"/kit/etalon", nil, nil); c != 200 {
+		t.Fatal(c)
+	}
+	until("master draft", func(v view) bool { return v.Team.EtalonStatus == "draft" })
+	if c := call("POST", "/admin/teams/"+idStr(team.ID)+"/kit/etalon/approve", nil, nil); c != 200 {
+		t.Fatal(c)
+	}
+	if c := call("POST", "/admin/teams/"+idStr(team.ID)+"/kit/run", nil, &nq); c != 200 || nq.Players != 5 {
+		t.Fatalf("run: %d %+v", c, nq)
+	}
+	until("squad dressed", func(v view) bool {
+		return v.Counts["queued"] == 0 && v.Counts["running"] == 0 && v.Counts["review"] == 3 && v.Counts["multi"] == 1
+	})
+	if v.Counts["skipped"] != 1 || describes != 0 || len(v.Staff) != 1 || v.Staff[0].Status != "review" || v.Tokens.Count != 3 || v.Tokens.People != 18000 {
+		t.Fatalf("after the master: %+v %+v describes=%d tokens=%+v", v.Team, v.Counts, describes, v.Tokens)
 	}
 	mu.Lock()
 	first := dressed[0]
@@ -186,7 +225,10 @@ func TestTeamKitFlow(t *testing.T) {
 	if !coachAsked {
 		t.Fatal("the head coach was not dressed")
 	}
-	if first["team"] != "Kit FC "+slug || first["description"] != "Oq forma, yashil yoqa" || first["photo"].(map[string]any)["mime"] != "image/png" || first["kit"] == nil {
+	// the master (not the raw kit photo) is the jersey reference, described by the passport
+	els, _ := first["elements"].([]any)
+	if first["team"] != "Kit FC "+slug || first["base"] != "Oq forma, yashil yoqa" || first["photo"].(map[string]any)["mime"] != "image/png" ||
+		first["etalon"] == nil || first["etalon_alpha"] == nil || first["kit"] != nil || len(els) != 1 || els[0].(map[string]any)["text"] != "ACME" {
 		t.Fatalf("dress request: %+v", first)
 	}
 	// the site still shows the original until approved
@@ -323,17 +365,6 @@ func TestTeamKitFlow(t *testing.T) {
 	mu.Unlock()
 	if last["number"] != "Z17" {
 		t.Fatalf("number change must re-dress: %+v", last["number"])
-	}
-	// a description from an older version is written again once at startup
-	conn.Exec(`UPDATE teams SET kit_desc_version=0 WHERE id=$1`, team.ID)
-	mu.Lock()
-	d0 := describes
-	mu.Unlock()
-	s.redescribeOldKits(ctx)
-	var ver int
-	conn.QueryRow(`SELECT kit_desc_version FROM teams WHERE id=$1`, team.ID).Scan(&ver)
-	if describes != d0+1 || ver != 2 {
-		t.Fatalf("re-describe: %d→%d v%d", d0, describes, ver)
 	}
 	// removing the kit keeps nothing pending
 	if c := call("PATCH", "/admin/teams/"+idStr(team.ID), map[string]any{"kit_url": ""}, nil); c != 200 {

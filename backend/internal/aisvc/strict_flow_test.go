@@ -238,6 +238,49 @@ func TestStrictFlow(t *testing.T) {
 	if c := final.RGBAAt(EtalonW/2, EtalonH*28/100); c.R < 180 || c.B > 120 {
 		t.Fatalf("head centre = %v, want the generated pixel", c)
 	}
+
+	// 4. free mode: the whole portrait is generated, the approved master is the jersey reference
+	n := len(edits)
+	dress, err := svc.Dress(ctx, DressInput{Photo: AssetIn{Mime: "image/jpeg", Data: encodeJPEG(photo, 90)},
+		Etalon: &AssetIn{Mime: "image/png", Data: et.Plate.Data}, EtalonAlpha: &AssetIn{Mime: "image/png", Data: et.Alpha.Data},
+		Team: "XORAZMIY MFC", Player: "Oddiy Odam", Base: pass.Base, Elements: []EtalonElement{
+			{ID: 2, Kind: "sponsor", Text: "wildberries", Place: "chest_middle"}, {ID: 3, Kind: "patch", Text: "…EKISTAN …IA SPORT", Place: "sleeve_left"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dress.Status != "done" || dress.Image == nil || dress.Usage.Calls == 0 || len(edits) != n+1 {
+		t.Fatalf("dress: status=%s usage=%+v edits=%d", dress.Status, dress.Usage, len(edits)-n)
+	}
+	d := edits[n]
+	dp := d.fields["prompt"]
+	if d.images != 2 || d.mask != nil || !strings.Contains(dp, "IMAGE 2 is the approved master of this jersey") ||
+		!strings.Contains(dp, "sponsor logo «wildberries» — across the middle of the chest") || !strings.Contains(dp, "sleeve patch — sleeve on the viewer's LEFT") ||
+		strings.Contains(dp, "EKISTAN") || strings.Contains(dp, "{forma_tavsifi}") {
+		t.Fatalf("dress request: images=%d prompt=%.300q", d.images, dp)
+	}
+}
+
+func TestJerseyReference(t *testing.T) {
+	const w, h = 600, 800
+	master, jersey := fakeMaster(w, h, color.RGBA{0x08, 0xF0, 0x10, 0xFF}, true)
+	plate, alpha, _, _, err := buildPlate(master, keyByName("green"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := jerseyReference(encodePNG(plate), &AssetIn{Mime: "image/png", Data: encodePNG(alpha)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := decodeRGBA(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := img.RGBAAt(w/2, h*15/100); c != studioGrey { // the mannequin's head is gone
+		t.Fatalf("placeholder still in the reference: %v", c)
+	}
+	if p := image.Pt(jersey.Min.X+20, jersey.Min.Y+h/5); img.RGBAAt(p.X, p.Y) != plate.RGBAAt(p.X, p.Y) {
+		t.Fatal("the jersey must not change")
+	}
 }
 
 func itoa(n int) string {

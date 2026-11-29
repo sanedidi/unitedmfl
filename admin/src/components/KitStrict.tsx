@@ -129,7 +129,9 @@ export function StrictKit({ data, onChanged }: { data: TeamKit; onChanged: (d?: 
               {p.elements.filter((e) => e.foreign && e.decision === "remove").map((e) => (
                 <li key={e.id}><span className="muted">—</span><span className="muted">{e.note || elKind(e.kind)} · {tx("bo‘lmasligi kerak")}</span></li>
               ))}
-              <li className="etalon-zone"><Badge tone="info">{tx("Bosh zonasi")}</Badge><span className="small muted">{tx("Kulrang siluet o‘rniga har bir o‘yinchining boshi va bo‘yni chiziladi. Qolgan piksellar etalondan olinadi.")}</span></li>
+              <li className="etalon-zone"><Badge tone="info">{tx("Kulrang siluet")}</Badge><span className="small muted">{data.ai.mode === "free"
+                ? tx("Erkin rejimda etalon — forma namunasi: AI har bir o‘yinchi uchun butun rasmni yaratadi va formani shu etalondan oladi.")
+                : tx("Kulrang siluet o‘rniga har bir o‘yinchining boshi, bo‘yni va qo‘llari chiziladi. Qolgan piksellar etalondan olinadi.")}</span></li>
             </ul>
           </div>
           {meta?.exact === false && <div className="alert warn"><I.alert size={16} /><div>{tx("Model shaffof fon bermadi — forma chegarasi rang bo‘yicha aniqlandi. Forma foni och kulrang bo‘lsa, yelka chetlarini diqqat bilan tekshiring.")}</div></div>}
@@ -148,7 +150,9 @@ export function StrictKit({ data, onChanged }: { data: TeamKit; onChanged: (d?: 
           <div className="stack grow" style={{ gap: 4 }}>
             <div className="row" style={{ gap: 8 }}><b>{tx("Etalon")}</b><Badge tone="ok">{tx("Tasdiqlangan")}</Badge></div>
             <span className="muted small">{meta?.approved_at ? fmtDateTime(meta.approved_at) : ""}{meta?.approved_by ? ` · ${meta.approved_by}` : ""}{meta?.model ? ` · ${meta.model}` : ""}{meta?.quality ? ` · ${meta.quality}` : ""}</span>
-            <span className="small">{tx("Forma endi o‘zgarmaydi: barcha rasmlarda aynan shu piksellar ishlatiladi.")}</span>
+            <span className="small">{data.ai.mode === "free"
+              ? tx("Erkin rejim: AI har bir rasmda formani shu etalondan ko‘chirib chizadi.")
+              : tx("Forma endi o‘zgarmaydi: barcha rasmlarda aynan shu piksellar ishlatiladi.")}</span>
           </div>
           <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={regenerate}>{tx("Qayta yaratish")}</button>
         </div>

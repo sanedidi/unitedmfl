@@ -67,12 +67,11 @@ export function TeamKitSection({ c }: { c: CardCtx }) {
     return () => { alive = false; };
   }, [teamId, c.version, tick]);
   // keep polling while players are being dressed or the AI is writing the description
-  const strict = data?.ai.mode === "strict";
   const busy = !!data && ((data.counts.queued || 0) + (data.counts.running || 0) > 0
     || data.team.kit_passport_status === "running" || data.team.kit_etalon_status === "running");
-  // free mode waits for the AI description; strict mode for the automatic passport of a new kit
+  // a new kit gets its passport automatically (both modes): wait for it
   const waitingDesc = !!data && !!data.team.kit_url && polls.current < 20 && data.ai.on
-    && (strict ? data.ai.auto_on_kit && !data.team.kit_passport && data.team.kit_passport_status === "" : !data.team.kit_description);
+    && data.ai.auto_on_kit && !data.team.kit_passport && data.team.kit_passport_status === "";
   useEffect(() => {
     polls.current = 0;
   }, [c.version]);
@@ -98,8 +97,6 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
   const unsaved = kit !== savedKit;
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState("");
-  const [edit, setEdit] = useState<string | null>(null);
-  const desc = data?.team.kit_description || "";
   const fileRef = useRef<HTMLInputElement>(null);
   async function upload(f: File) {
     setUploading(true);
@@ -109,20 +106,6 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
       toast(e instanceof Error ? e.message : tx("Yuklashda xato"), "error");
     } finally {
       setUploading(false);
-    }
-  }
-  async function redescribe() {
-    if (!c.item) return;
-    setBusy("describe");
-    try {
-      const d = await kitApi.describe(Number(c.item.id));
-      invalidateRefs();
-      toast(d.kit_has_number ? tx("Tavsif yangilandi · formada raqam bor") : tx("Forma tavsifi yangilandi"));
-      onChanged();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : tx("Xato"), "error");
-    } finally {
-      setBusy("");
     }
   }
   async function toggleNumber(on: boolean) {
@@ -139,23 +122,9 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
       setBusy("");
     }
   }
-  async function saveDesc() {
-    if (!c.item || edit === null) return;
-    setBusy("desc");
-    try {
-      await kitApi.saveDescription(Number(c.item.id), edit.trim());
-      setEdit(null);
-      toast(tx("Saqlandi"));
-      onChanged();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : tx("Xato"), "error");
-    } finally {
-      setBusy("");
-    }
-  }
   return (
     <div className="card">
-      <div className="card-head"><h3>{tx("Forma")}</h3><span className="muted small">{!kit ? tx("Ixtiyoriy · keyin ham yuklash mumkin") : strict ? tx("Qat‘iy rejim · forma o‘zgarmaydi") : tx("Bitta forma · barcha o‘yinchilar uchun")}</span></div>
+      <div className="card-head"><h3>{tx("Forma")}</h3><span className="muted small">{!kit ? tx("Ixtiyoriy · keyin ham yuklash mumkin") : strict ? tx("Qat‘iy rejim · forma o‘zgarmaydi") : tx("Erkin rejim · forma etalondan olinadi")}</span></div>
       <div className="card-pad stack" style={{ gap: 12 }}>
         {!kit ? (
           <>
@@ -166,33 +135,20 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
             </Dropzone>
             <div className="hint-box">{strict
               ? tx("✦ Forma yuklanganda AI avval undagi logotip va yozuvlarni ro‘yxatga oladi (pasport), keyin bitta etalon yaratadi. Siz etalonni tasdiqlaganingizdan so‘ng o‘yinchilar kiyintiriladi — forma hamma rasmda bir xil.")
-              : tx("✦ Forma yuklanganda (hozir yoki keyin) AI jamoadagi barcha rasmli o‘yinchilarni shu formada kiyintiradi. Formasiz jamoa ham saqlanadi — o‘yinchilar asl rasmda qoladi.")}</div>
+              : tx("✦ Forma yuklanganda AI avval undagi logotip va yozuvlarni ro‘yxatga oladi (pasport), keyin bitta etalon yaratadi. Siz etalonni tasdiqlaganingizdan so‘ng o‘yinchilar kiyintiriladi — AI butun rasmni yaratadi, formani etalondan oladi.")}</div>
           </>
         ) : (
           <>
           <div className="kit-row">
-            <a className="kit-img" href={(strict && !unsaved && data?.team.kit_upright_url) || kit} target="_blank" rel="noopener noreferrer"><img src={(strict && !unsaved && data?.team.kit_upright_url) || kit} alt={tx("Forma")} /></a>
+            <a className="kit-img" href={(!unsaved && data?.team.kit_upright_url) || kit} target="_blank" rel="noopener noreferrer"><img src={(!unsaved && data?.team.kit_upright_url) || kit} alt={tx("Forma")} /></a>
             <div className="stack grow" style={{ gap: 12 }}>
               <div>
                 <b className="ellipsis" style={{ display: "block" }}>{fileName(kit)}</b>
                 {unsaved
-                  ? <span className="small warn-text">{strict ? tx("Saqlanmagan — «Saqlash»dan keyin forma pasporti tuziladi") : tx("Saqlanmagan — «Saqlash»dan keyin o‘yinchilar kiyintiriladi")}</span>
+                  ? <span className="small warn-text">{tx("Saqlanmagan — «Saqlash»dan keyin forma pasporti tuziladi")}</span>
                   : <span className="muted small">{tx("Yuklangan forma")}</span>}
               </div>
-              {!strict && !unsaved && c.item && (
-                <div className="desc-box">
-                  <div className="row"><span className="small" style={{ fontWeight: 600 }}>{tx("Forma tavsifi — AI rasmdan tuzdi")}</span><div className="grow" />
-                    {edit === null && desc && <button type="button" className="link-btn" onClick={() => setEdit(desc)}>{tx("Tahrirlash")}</button>}</div>
-                  {edit !== null ? (
-                    <>
-                      <textarea className="textarea" rows={4} value={edit} onChange={(e) => setEdit(e.target.value)} aria-label={tx("Forma tavsifi")} />
-                      <div className="row"><button type="button" className="btn btn-sm btn-primary" onClick={saveDesc} disabled={busy === "desc"}>{tx("Saqlash")}</button><button type="button" className="btn btn-sm btn-ghost" onClick={() => setEdit(null)}>{tx("Bekor qilish")}</button></div>
-                    </>
-                  ) : desc ? <p className="desc-text">{desc}</p> : <p className="muted small" style={{ margin: 0 }}>{data?.ai.on === false ? tx("AI-servis o‘chirilgan — tavsif tuzilmadi.") : tx("AI forma tavsifini tuzmoqda…")}</p>}
-                  <span className="muted" style={{ fontSize: 11 }}>{tx("Prompt shablonidagi")}{" "}{"{forma_tavsifi}"}{" "}{tx("o‘rniga qo‘yiladi")}</span>
-                </div>
-              )}
-              {strict && <span className="muted small">{tx("Rasm: formaning old tomoni, tekis yoyilgan, yenglari ochiq, yorliqsiz, bir tekis fonda. Shunda AI kamroq fayl so‘raydi.")}</span>}
+              <span className="muted small">{tx("Rasm: formaning old tomoni, tekis yoyilgan, yenglari ochiq, yorliqsiz, bir tekis fonda. Shunda AI kamroq fayl so‘raydi.")}</span>
               {!strict && !unsaved && c.item && data && (
                 <label className="toggle-row number-row">
                   <span><b>{tx("Formada o‘yinchi raqami bor")}</b>
@@ -204,13 +160,12 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
               )}
               <div className="row wrap">
                 <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={uploading}><I.upload size={16} /> {uploading ? tx("Yuklanmoqda…") : tx("Formani almashtirish")}</button>
-                {!strict && !unsaved && c.item && <button type="button" className="btn btn-ghost" onClick={redescribe} disabled={!!busy}>{busy === "describe" ? tx("Tuzilmoqda…") : tx("Tavsifni qayta tuzish")}</button>}
                 <button type="button" className="btn btn-ghost danger-text" onClick={() => c.set("kit_url", "")}>{tx("Olib tashlash")}</button>
               </div>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
             </div>
           </div>
-          {strict && !unsaved && c.item && data && <StrictKit data={data} onChanged={onData} />}
+          {!unsaved && c.item && data && <StrictKit data={data} onChanged={onData} />}
           </>
         )}
       </div>
@@ -233,7 +188,7 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
   const list = all ? data.players : data.players.slice(0, 8);
   const teamId = data.team.id;
   const strict = data.ai.mode === "strict";
-  const ready = !strict || data.team.kit_etalon_status === "approved"; // strict: nobody is dressed before the master is approved
+  const ready = data.team.kit_etalon_status === "approved"; // both modes: nobody is dressed before the master is approved
   const tk = data.tokens;
   async function run(fn: () => Promise<unknown>, key: string, ok?: string) {
     setBusy(key);
@@ -248,10 +203,8 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
     }
   }
   async function rerunAll() {
-    const text = strict
-      ? tx("Etalondan hali yaratilmagan rasmlar navbatga qo‘yiladi ({0} kishidan). Har biriga bitta so‘rov. Saytdagi tasdiqlangan rasmlar yangisi tasdiqlanguncha qoladi.", total)
-      : tx("{0} kishi (o‘yinchilar va murabbiylar) navbatga qo‘yiladi. Saytdagi tasdiqlangan rasmlar yangisi tasdiqlanguncha qoladi.", total);
-    if (!(await confirm({ title: strict ? tx("Hammasini kiyintirish") : tx("Hammasini qayta kiyintirish"), text, ok: tx("Boshlash") }))) return;
+    const text = tx("Etalondan hali yaratilmagan rasmlar navbatga qo‘yiladi ({0} kishidan). Har biriga bitta so‘rov. Saytdagi tasdiqlangan rasmlar yangisi tasdiqlanguncha qoladi.", total);
+    if (!(await confirm({ title: tx("Hammasini kiyintirish"), text, ok: tx("Boshlash") }))) return;
     run(() => kitApi.run(teamId), "run", tx("Navbatga qo‘yildi"));
   }
   function onAct(p: KitPlayer, a: Act) {
@@ -276,23 +229,23 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
         ) : strict ? (
           <div className="note-box">{tx("Forma barcha rasmlarda bir xil — etalondan olinadi. AI faqat odamni chizadi (bosh, bo‘yin, qo‘llar), shuning uchun tekshiruvda yuz, bo‘yin va qo‘llarga qarang. Asl rasmlar saqlanadi.")}</div>
         ) : (
-          <div className="note-box">{tx("Forma yuklanganda barcha o‘yinchilar va murabbiylar shtabi avtomatik kiyintiriladi. Asl rasmlar saqlanadi — tasdiqlanmaguncha saytda eski rasm turadi.")}</div>
+          <div className="note-box">{tx("AI butun rasmni yaratadi; formani tasdiqlangan etalondan oladi. Forma qayta chiziladi, shuning uchun tekshiruvda logotip va yozuvlarni etalon bilan solishtiring — mayda farq bo‘lishi mumkin. Asl rasmlar saqlanadi.")}</div>
         )}
         <div className="row wrap">
           {pending > 0
             ? <button type="button" className="btn" onClick={() => run(() => kitApi.stop(teamId), "stop", tx("To‘xtatildi"))} disabled={!!busy}>{tx("To‘xtatish")}</button>
             : <>
               <button type="button" className="btn btn-primary" disabled={!review || !!busy} onClick={() => run(() => kitApi.approveAll(teamId), "approve", tx("Tasdiqlandi — saytda yangilandi"))}>{tx("Tekshiruvdagilarni tasdiqlash ({0})", review)}</button>
-              {strict && <button type="button" className="btn" disabled={!!busy || !ready} title={tx("Avval 3 ta o‘yinchida natijani ko‘ring, keyin butun jamoani kiyintiring")}
-                onClick={() => run(() => kitApi.test(teamId), "test", tx("3 ta o‘yinchi navbatga qo‘yildi"))}>{tx("3 ta o‘yinchida sinash")}</button>}
-              <button type="button" className="btn" disabled={!!busy || !data.team.kit_url || !ready} onClick={rerunAll}>{strict ? tx("Hammasini kiyintirish") : tx("Hammasini qayta kiyintirish")}</button>
+              <button type="button" className="btn" disabled={!!busy || !ready} title={tx("Avval 3 ta o‘yinchida natijani ko‘ring, keyin butun jamoani kiyintiring")}
+                onClick={() => run(() => kitApi.test(teamId), "test", tx("3 ta o‘yinchi navbatga qo‘yildi"))}>{tx("3 ta o‘yinchida sinash")}</button>
+              <button type="button" className="btn" disabled={!!busy || !data.team.kit_url || !ready} onClick={rerunAll}>{tx("Hammasini kiyintirish")}</button>
             </>}
           <div className="grow" />
           {data.ai.model && <span className="muted small">{data.ai.model} · {strict ? data.ai.head_quality : data.ai.quality === "high" ? tx("Yuqori") : data.ai.quality === "medium" ? tx("O‘rta") : tx("Past")}</span>}
         </div>
-        {strict && ready && (
+        {ready && (
           <div className="token-strip">
-            <div><small>{tx("So‘rov / o‘yinchi")}</small><b>{tx("1 ta rasm")}</b><small>{tx("bosh, bo‘yin, qo‘llar")}</small></div>
+            <div><small>{tx("So‘rov / o‘yinchi")}</small><b>{tx("1 ta rasm")}</b><small>{strict ? tx("bosh, bo‘yin, qo‘llar") : tx("butun rasm")}</small></div>
             <div><small>{tx("O‘yinchilar · token")}</small><b>{tk.count ? fmtTokens(tk.people) : "—"}</b><small>{tk.count ? tx("{0} ta rasm · o‘rtacha {1}", tk.count, fmtTokens(Math.round(tk.people / tk.count))) : tx("hali o‘lchanmagan")}</small></div>
             <div><small>{tx("Pasport va etalon")}</small><b>{tk.team ? fmtTokens(tk.team) : "—"}</b><small>{tx("jamoaga bir marta")}</small></div>
             <div><small>{tx("Etalondan yaratilgan")}</small><b>{n.strict || 0} / {total}</b><small>{tx("o‘zgarmagani qayta yaratilmaydi")}</small></div>

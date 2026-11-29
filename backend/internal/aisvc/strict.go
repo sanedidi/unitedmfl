@@ -256,7 +256,7 @@ func etalonPrompt(in EtalonInput, k keyColor, logoImage map[int]int, pr KitPromp
 			// a complete transcription keeps small lettering spelled right; an
 			// incomplete one stays out: «…BEKISTAN» would be copied letter by letter
 			vars["lettering"] = ""
-			if t := strings.Join(strings.Fields(e.Text), " "); t != "" && !strings.ContainsAny(t, "…?") && !strings.Contains(t, "..") {
+			if t := completeText(e.Text); t != "" {
 				vars["lettering"] = "Its lettering, spelled exactly: «" + t + "»."
 			}
 			els = append(els, fill(pr.ElementPhoto, vars))
