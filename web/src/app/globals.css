@@ -667,6 +667,20 @@ a.partner:hover { border-color: var(--border-strong); }
 main > .container:last-child, main > article.container:last-child { padding-bottom: 64px; }
 main > .section:last-child:not(.alt) { padding-bottom: 80px; }
 @media (max-width: 720px) { main > .container:last-child, main > article.container:last-child { padding-bottom: 40px; } }
+/* Detail pages print JSON-LD <script> tags after the content, so there the content is
+   not the last child and the rules above never matched: it stuck to the footer.
+   Same rules again, counting the last child without scripts. Kept inside @supports on
+   purpose — the build merges equal rules into one selector list, and a browser that
+   does not know "of" would then drop the plain :last-child rules together with it. */
+@supports selector(:nth-last-child(1 of :not(script))) {
+  main > .container:nth-last-child(1 of :not(script)) { padding-bottom: 64px; }
+  main > .section:nth-last-child(1 of :not(script)):not(.alt) { padding-bottom: 80px; }
+  @media (max-width: 720px) { main > .container:nth-last-child(1 of :not(script)) { padding-bottom: 40px; } }
+}
+
+/* Short pages: the footer stays at the bottom of the window instead of ending mid-screen */
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body > main { flex: 1 0 auto; }
 
 /* ---------- Match centre · Tarkiblar ---------- */
 .lu { --pitch-grass: #2f6b3a; --pitch-stripe: #2a6234; --mk-home: var(--n-950); --mk-away: #fff; }
