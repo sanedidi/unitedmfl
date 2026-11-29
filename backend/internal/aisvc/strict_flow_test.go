@@ -158,10 +158,13 @@ func TestStrictFlow(t *testing.T) {
 		t.Fatalf("master request: %+v images=%d", e.fields, e.images)
 	}
 	p := e.fields["prompt"]
-	for _, want := range []string{"pure green (#00FF00)", "«wildberries»", "viewer's LEFT", "copy it precisely from Image 2", "«UZBEKISTAN MEDIA SPORT ASSOCIATION»", "no hang tags"} {
+	for _, want := range []string{"pure green #00FF00", "football jersey of XORAZMIY MFC", "sleeve on the viewer's LEFT", "Image 2 is the authoritative complete artwork", "Image 2 is the official artwork of element 3 (sleeve patch)", "Element 2:\nSponsor logo.", "Do not introduce elements absent from the inventory"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("master prompt lacks %q", want)
 		}
+	}
+	if strings.Contains(p, "UZBEKISTAN") || strings.Contains(p, "«") || strings.Contains(p, "{") {
+		t.Error("transcriptions and unfilled placeholders must not reach the master prompt")
 	}
 	if strings.Contains(p, "Karton") || strings.Contains(p, "4. ") {
 		t.Error("the foreign object must not be in the master prompt")
@@ -193,8 +196,9 @@ func TestStrictFlow(t *testing.T) {
 		h.fields["size"] != itoa(EtalonW)+"x"+itoa(EtalonH) {
 		t.Fatalf("head request: %+v images=%d (zone %+v)", h.fields, h.images, et.Zone)
 	}
-	if len(h.fields["prompt"]) > 1400 || strings.Contains(h.fields["prompt"], "wildberries") {
-		t.Fatalf("head prompt must stay short and say nothing about the kit: %d chars", len(h.fields["prompt"]))
+	// the fake master has no arm placeholders: the head-and-neck prompt is used
+	if !strings.HasPrefix(h.fields["prompt"], "TASK: RESTRICTED HEAD AND NECK INPAINTING.") || strings.Contains(h.fields["prompt"], "wildberries") {
+		t.Fatalf("head prompt: %.80q", h.fields["prompt"])
 	}
 	mask, err := decodeNRGBA(h.mask)
 	if err != nil || mask.Bounds().Dx() != EtalonW || mask.Bounds().Dy() != EtalonH {

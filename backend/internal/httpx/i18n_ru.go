@@ -564,4 +564,9 @@ var ruMessages = map[string]string{
 	"etalon zonasi noto‘g‘ri — etalonni qayta yarating": "зона эталона неверная — создайте эталон заново",
 	"Etalon foni tekis emas — faqat bosh zonasi chizildi": "Фон эталона неоднородный — нарисована только зона головы",
 	"body yoki head": "body или head",
+	" qolishi kerak": " должен остаться в тексте",
+	"20 000 belgidan oshmasin": "Не больше 20 000 символов",
+	"anatomy, frame yoki head": "anatomy, frame или head",
+	"AI: rasm yuzni aniq qayta yaratish uchun yetarli emas — ": "AI: фото недостаточно для точного воссоздания лица — ",
+	"Etalon foni tekis emas — faqat etalondagi bosh va qo‘llar zonasi chizildi": "Фон эталона неоднородный — нарисованы только зоны головы и рук из эталона",
 }

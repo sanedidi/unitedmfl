@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,10 +72,6 @@ var orientSchema = map[string]any{
 	},
 }
 
-const orientSystem = `You look at a photo that should show a football jersey (shirt) lying flat, hanging or worn.
-jersey — true if the picture shows a jersey or shirt.
-collar_side — on which side of the IMAGE the collar (neck opening) of the jersey is: top, right, bottom or left. A jersey photographed upright has its collar at the top. Use the direction of the printed text as a second cue: on an upright jersey the sponsor text reads left to right.`
-
 var kitPlaces = []string{"chest_left", "chest_center", "chest_right", "chest_middle", "belly", "sleeve_left", "sleeve_right", "collar", "other"}
 
 var passportSchema = map[string]any{
@@ -101,23 +98,6 @@ var passportSchema = map[string]any{
 	},
 }
 
-const passportSystem = `You inspect a photo of a football jersey so that it can later be reproduced with NO changes. The photo is upright (collar at the top). Be strict: when you are not sure, say so — never guess.
-
-base — one or two sentences: base colours, fabric pattern, collar and sleeve cuffs.
-
-elements — every separate thing on the FRONT of the jersey and on the sleeves: team crest, league badge, each sponsor logo or word, sleeve patches, the manufacturer's mark, a player number. One element per logo. Order: top to bottom, left to right. For each:
-- kind: crest (team emblem), league (league or competition badge), sponsor, patch (sleeve patch), brand (kit manufacturer's mark printed or stitched on the jersey), number, other.
-- text: the text exactly as printed, same letter case and spelling. Write only letters you can actually see. Put … where letters are hidden or illegible. Empty for a picture-only logo. For a number write only "number", never its digits.
-- place: chest_left, chest_center, chest_right (small logos in the row across the upper chest), chest_middle (large print across the chest), belly, sleeve_left, sleeve_right, collar, other. LEFT and RIGHT are from the VIEWER's side, as they appear in the image.
-- readable: yes — every letter and the whole shape are sharp and complete; partial — you can make out most of it but some letters or parts are uncertain; no — it cannot be read or recognised.
-- cut_off: true if any part of the element is hidden by a fold, by the edge of the image or by an object lying on it.
-- foreign: true for something that lies on the jersey but is not part of it: a cardboard hang tag, a price label, a hanger, a hand, a belt. Such things are listed too (kind other or brand) so the admin can confirm they must be left out.
-- note: one short sentence in Uzbek (Latin script) for the admin, e.g. what is hidden. Empty if nothing to add.
-
-issues — short sentences in Uzbek (Latin script) about the photo itself that reduce accuracy: sleeves folded, strong wrinkles, dark or busy background, glare, blur, low resolution, the jersey not fully in the frame. Empty array if the photo is good.
-
-number_visible — true if a player number is printed on the FRONT. number_style — its font, colours and position without the digits; empty otherwise.`
-
 // Passport reads the kit photo: orientation first (on a small copy), then the elements.
 func (s *Service) Passport(ctx context.Context, in PassportInput) (PassportResult, error) {
 	if len(in.Kit.Data) == 0 {
@@ -137,6 +117,7 @@ func (s *Service) Passport(ctx context.Context, in PassportInput) (PassportResul
 	}
 	start := time.Now()
 	ctx, used := withUsage(ctx)
+	pr := st.Kit.Prompts.withDefaults()
 	small := Ref{Label: "kit", Mime: "image/jpeg", Data: encodeJPEG(fitWithin(img, 512), 82)}
 	var lastErr error
 	for _, name := range order {
@@ -146,7 +127,7 @@ func (s *Service) Passport(ctx context.Context, in PassportInput) (PassportResul
 		}
 		model := st.TextModel[name]
 		res := PassportResult{Provider: name, Model: model, Elements: []KitElement{}, Issues: []string{}}
-		raw, err := s.provs[name].Ask(ctx, c, model, orientSystem, "Where is the collar?", []Ref{small}, "kit_orientation", orientSchema)
+		raw, err := s.provs[name].Ask(ctx, c, model, pr.OrientSystem, pr.OrientUser, []Ref{small}, "kit_orientation", orientSchema)
 		if err == nil {
 			var o struct {
 				Jersey bool   `json:"jersey"`
@@ -168,7 +149,7 @@ func (s *Service) Passport(ctx context.Context, in PassportInput) (PassportResul
 				res.Upright = &Output{Mime: "image/jpeg", Data: encodeJPEG(up, 92), Width: b.Dx(), Height: b.Dy()}
 			}
 			big := Ref{Label: "kit", Mime: "image/jpeg", Data: encodeJPEG(fitWithin(up, 2048), 90)}
-			raw, err = s.provs[name].Ask(ctx, c, model, passportSystem, fmt.Sprintf("Team: %s. Inspect the jersey.", strings.TrimSpace(in.Team)), []Ref{big}, "kit_passport", passportSchema)
+			raw, err = s.provs[name].Ask(ctx, c, model, pr.PassportSystem, fill(pr.PassportUser, map[string]string{"team_name": strings.TrimSpace(in.Team)}), []Ref{big}, "kit_passport", passportSchema)
 			if err == nil {
 				var p struct {
 					Base          string       `json:"base"`
@@ -252,28 +233,12 @@ var placeWords = map[string]string{
 
 var kindWords = map[string]string{"crest": "team crest", "league": "league badge", "sponsor": "sponsor logo", "patch": "sleeve patch", "brand": "manufacturer's mark", "number": "player number", "other": "element"}
 
-func etalonPrompt(in EtalonInput, k keyColor, logoImage map[int]int) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Image 1 is a photo of the football jersey of %s lying flat.", strings.TrimSpace(in.Team))
+func etalonPrompt(in EtalonInput, k keyColor, logoImage map[int]int, pr KitPrompts) string {
+	var refs, els []string
 	for _, e := range in.Elements {
-		if n, ok := logoImage[e.ID]; ok {
-			fmt.Fprintf(&b, " Image %d is the exact artwork of element %d.", n, e.ID)
+		if e.Kind == "number" { // numbers differ per player: never on the master
+			continue
 		}
-	}
-	fmt.Fprintf(&b, `
-
-Create a photorealistic studio photo of this exact jersey worn by a mannequin. Front view, straight on: shoulders square and level, arms down at the sides. Vertical 3:4 chest-up framing: the top of the mannequin's head about 6%% below the top edge, the picture ends at mid-torso below the chest logos, both sleeves with their patches inside the frame.
-
-The mannequin's head and neck are ONE solid flat pure %s (%s) silhouette: no face, no features, no shading, no outline. The neck comes out of the collar naturally. No hands and no other skin anywhere.
-
-Background: fully transparent (if transparency is not possible: plain seamless light grey #D3D3D6). Soft even frontal studio light, no coloured light, no shadow on the background.
-
-The jersey must be an exact copy of Image 1`, k.Name, k.Hex)
-	if base := strings.TrimSpace(in.Base); base != "" {
-		fmt.Fprintf(&b, " (%s)", base)
-	}
-	b.WriteString(": same fabric pattern, colours, collar and cuffs. It shows exactly these elements and nothing else (left and right are the viewer's):\n")
-	for _, e := range in.Elements {
 		kind := kindWords[e.Kind]
 		if kind == "" {
 			kind = kindWords["other"]
@@ -282,19 +247,31 @@ The jersey must be an exact copy of Image 1`, k.Name, k.Hex)
 		if place == "" {
 			place = placeWords["other"]
 		}
-		fmt.Fprintf(&b, "%d. %s", e.ID, kind)
-		if e.Text != "" && e.Kind != "number" {
-			fmt.Fprintf(&b, " «%s»", e.Text)
-		}
-		fmt.Fprintf(&b, " — %s", place)
+		vars := map[string]string{"id": strconv.Itoa(e.ID), "kind": kind, "Kind": strings.ToUpper(kind[:1]) + kind[1:], "place": place}
 		if n, ok := logoImage[e.ID]; ok {
-			fmt.Fprintf(&b, "; copy it precisely from Image %d", n)
+			vars["image"] = strconv.Itoa(n)
+			refs = append(refs, fmt.Sprintf("Image %d is the official artwork of element %d (%s).", n, e.ID, kind))
+			els = append(els, fill(pr.ElementFile, vars))
+		} else {
+			// the transcription stays out: it is diagnostics for the admin, and a
+			// cut-off «…BEKISTAN» would be copied letter by letter
+			els = append(els, fill(pr.ElementPhoto, vars))
 		}
-		b.WriteString(".\n")
 	}
-	fmt.Fprintf(&b, `
-Spell every text exactly as written above, letter by letter. Keep each element's size, colours and position relative to the others as in Image 1. Do not add anything that is not in the list: no manufacturer marks, no hang tags, no player numbers, no extra badges or text. Do not use %s anywhere except the head and neck silhouette.`, k.Name)
-	return b.String()
+	if len(refs) == 0 {
+		refs = append(refs, "No additional artwork images are provided.")
+	}
+	if len(els) == 0 {
+		els = append(els, "The jersey has no logos or printed elements.")
+	}
+	return fill(pr.Etalon, map[string]string{
+		"team_name":               strings.TrimSpace(in.Team),
+		"reference_image_mapping": strings.Join(refs, "\n"),
+		"chroma_name":             k.Name,
+		"chroma_hex":              k.Hex,
+		"base_description":        strings.TrimSpace(in.Base),
+		"element_instructions":    strings.Join(els, "\n\n"),
+	})
 }
 
 // Etalon generates the kit master and finds its head zone.
@@ -324,7 +301,7 @@ func (s *Service) Etalon(ctx context.Context, in EtalonInput) (EtalonResult, err
 		refs = append(refs, Ref{Label: fmt.Sprintf("logo %d", e.ID), Mime: e.Logo.Mime, Data: e.Logo.Data})
 		logoImage[e.ID] = len(refs)
 	}
-	prompt := etalonPrompt(in, k, logoImage)
+	prompt := etalonPrompt(in, k, logoImage, st.Kit.Prompts.withDefaults())
 	start := time.Now()
 	ctx, used := withUsage(ctx)
 	var lastErr error
@@ -385,21 +362,20 @@ type HeadResult struct {
 	Warnings []string       `json:"warnings"`
 }
 
-const headPrompt = `Image 1 is a studio portrait template: a football jersey on a mannequin whose head and neck are a plain grey silhouette. Image 2 is a reference photo of a person.
-Replace the grey silhouette with the head and neck of the person from Image 2: identical face, hair, facial hair, skin tone and age; natural expression; no retouching or beautifying.
-Head upright, facing the camera straight on, eyes into the lens, centred on the silhouette and about its size; the neck continues naturally into the collar.
-Soft even frontal studio light; keep the plain background of Image 1.
-Paint only inside the masked area. Do not change the jersey, its logos or anything else. Photorealistic photo.`
-
-const bodyPrompt = `Image 1 is a studio photo template: a football jersey on an invisible body against a plain light grey background. Image 2 is a reference photo of a real person.
-Turn Image 1 into a natural chest-up photo of the person from Image 2 wearing this jersey, like an official team roster photo taken in a studio:
-- head and face exactly as in Image 2: identical facial features, hair, facial hair, skin tone and age; natural skin texture; no retouching, no beautifying;
-- the neck comes out of the collar with natural width and shape (throat, collarbone line); the head is life-size and in natural proportion to these shoulders;
-- both bare arms come out of the sleeves and hang relaxed along the body, same skin tone as the face;
-- head upright, facing the camera, eyes into the lens, calm natural expression;
-- one consistent soft frontal studio light on the face, neck, arms and jersey — the face must not look pasted in;
-- keep the plain light grey background of Image 1.
-Paint only the masked area. The jersey, its fabric pattern and every logo stay exactly as in Image 1. Photorealistic photograph.`
+// hasArms reports whether the alpha marks editable pixels well below the head
+// zone — the bare-arm placeholders of a master made with the 29.11 prompt.
+func hasArms(alpha *image.Gray, z Zone) bool {
+	b := alpha.Bounds()
+	n := 0
+	for y := max(z.Y+z.H, b.Dy()*55/100); y < b.Dy(); y += 4 {
+		for x := 0; x < b.Dx(); x += 4 {
+			if alpha.GrayAt(x, y).Y == 255 {
+				n++
+			}
+		}
+	}
+	return n > 200
+}
 
 // faceCrop cuts the person out of the photo: head, neck and the top of the shoulders.
 func faceCrop(img *image.RGBA, f facedet.Face) *image.RGBA {
@@ -460,10 +436,14 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 	// who is in the photo — found on the server, no tokens
 	faces, _ := facedet.Detect(photo)
 	a := &PhotoAnalysis{People: len(faces), FaceVisible: len(faces) > 0, Framing: "half", Front: true, Studio: true, HeadShoulders: true}
+	pr := k.Prompts.withDefaults()
 	if len(faces) == 0 && k.Analyze { // posters and unusual shots: ask the text model once
-		if ai, aerr := s.analyze(ctx, st, order, AssetIn{Mime: "image/jpeg", Data: encodeJPEG(fitWithin(photo, 768), 85)}); aerr == nil {
+		if ai, aerr := s.analyzeWith(ctx, st, order, AssetIn{Mime: "image/jpeg", Data: encodeJPEG(fitWithin(photo, 768), 85)}, pr.AnalyzeSystem, pr.AnalyzeUser, identitySchema); aerr == nil {
 			ai.Front, ai.Studio, ai.HeadShoulders = true, true, true
 			a = ai
+			if a.Suitable != nil && !*a.Suitable {
+				res.Warnings = append(res.Warnings, "AI: rasm yuzni aniq qayta yaratish uchun yetarli emas — "+a.Notes)
+			}
 		} else {
 			res.Warnings = append(res.Warnings, "Rasm tahlili bajarilmadi: "+aerr.Error())
 			a.People, a.FaceVisible = 1, true
@@ -482,20 +462,26 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 	if len(faces) == 1 && k.Shrink {
 		person = fitWithin(faceCrop(photo, faces[0]), 768)
 	}
-	// body: the model paints head, neck, arms and backdrop over the whole frame;
-	// head: only the square around the head (earlier behaviour)
-	body := k.Scope != "head"
-	paint, palpha, src, prompt := z, alpha, plate, headPrompt
-	if body {
+	// anatomy: the whole frame is sent, the mask is the master's own placeholders
+	// (head and neck with room for hair, arms when the master has them);
+	// frame: everything but the jersey is editable; head: the square around the head
+	full := k.Scope != "head"
+	paint, palpha, src, prompt := Zone{W: plate.Bounds().Dx(), H: plate.Bounds().Dy()}, alpha, plate, pr.Player
+	switch k.Scope {
+	case "head":
+		paint, prompt = z, pr.PlayerHead
+	case "frame":
 		if ba, t, ok := bodyAlpha(plate, alpha); ok {
-			palpha, paint, src, prompt = ba, Zone{W: plate.Bounds().Dx(), H: plate.Bounds().Dy()}, t, bodyPrompt
+			palpha, src = ba, t
 		} else {
-			body = false
-			res.Warnings = append(res.Warnings, "Etalon foni tekis emas — faqat bosh zonasi chizildi")
+			res.Warnings = append(res.Warnings, "Etalon foni tekis emas — faqat etalondagi bosh va qo‘llar zonasi chizildi")
 		}
 	}
+	if !hasArms(alpha, z) && k.Scope != "frame" {
+		prompt = pr.PlayerHead // older masters have no arm placeholders: nothing to paint there
+	}
 	if hint != "" && len(faces) != 1 {
-		prompt += "\nSeveral people are in Image 2: use ONLY the person described as: " + hint + "."
+		prompt += "\n\n" + fill(pr.PlayerMulti, map[string]string{"admin_person_description": hint})
 	}
 	complexity := k.Complexity
 	if complexity == "auto" {
@@ -511,9 +497,9 @@ func (s *Service) Head(ctx context.Context, in HeadInput) (HeadResult, error) {
 		old := name != "openai" || strings.HasPrefix(model, "gpt-image-1") || strings.HasPrefix(model, "chatgpt-image")
 		var w, h int
 		switch {
-		case body && old:
+		case full && old:
 			w, h = 1024, 1536
-		case body: // GPT Image 2+ paints the frame 1:1 (sides are multiples of 16)
+		case full: // GPT Image 2+ paints the frame 1:1 (sides are multiples of 16)
 			w, h = paint.W/16*16, paint.H/16*16
 		case old:
 			w, h = 1024, 1024

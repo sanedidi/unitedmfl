@@ -36,7 +36,9 @@ type KitSettings struct {
 	Shrink        bool   `json:"shrink"`         // send the face crop (≤768 px), not the whole photo
 	Reuse         bool   `json:"reuse"`          // «re-dress all» skips people whose photo and master did not change
 	Retry         int    `json:"retry"`          // extra attempts when the result fails the face check (0 | 1)
-	Scope         string `json:"scope"`          // body (head, neck, arms over the whole frame) | head (head zone only)
+	Scope         string `json:"scope"`          // anatomy (the master's head, neck and arm placeholders) | frame (all but the jersey) | head (square around the head)
+
+	Prompts KitPrompts `json:"prompts"` // strict-mode prompts, editable in the admin
 }
 
 // DefaultKitPrompt is the owner's squad-portrait prompt, generalised to any team.
@@ -174,7 +176,7 @@ Change ONLY the clothing. Preserve EVERYTHING else. Photorealistic, professional
 func defaultKit() KitSettings {
 	return KitSettings{AutoOnKit: true, AutoOnPlayer: true, Describe: true, Analyze: true, Quality: "high",
 		Size: "original", Background: "auto", Framing: "auto", Pose: "front", Prompt: DefaultKitPrompt,
-		Mode: "strict", HeadQuality: "high", EtalonQuality: "max", Complexity: "low", Shrink: true, Reuse: true, Retry: 1, Scope: "body"}
+		Mode: "strict", HeadQuality: "high", EtalonQuality: "max", Complexity: "low", Shrink: true, Reuse: true, Retry: 1, Scope: "anatomy", Prompts: DefaultKitPrompts}
 }
 
 func (k *KitSettings) merge() {
@@ -209,9 +211,10 @@ func (k *KitSettings) merge() {
 		k.Mode, k.HeadQuality, k.EtalonQuality, k.Complexity = d.Mode, d.HeadQuality, d.EtalonQuality, d.Complexity
 		k.Shrink, k.Reuse, k.Retry = d.Shrink, d.Reuse, d.Retry
 	}
-	if k.Scope == "" {
+	if k.Scope == "" || k.Scope == "body" { // body: the whole-frame step of 28.11, replaced by anatomy
 		k.Scope = d.Scope
 	}
+	k.Prompts = k.Prompts.withDefaults()
 }
 
 func (k *KitSettings) validate(e map[string]string) {
@@ -242,9 +245,10 @@ func (k *KitSettings) validate(e map[string]string) {
 	if !contains([]string{"low", "medium", "high", "auto"}, k.Complexity) {
 		e["kit.complexity"] = "low, medium, high yoki auto"
 	}
-	if !contains([]string{"body", "head"}, k.Scope) {
-		e["kit.scope"] = "body yoki head"
+	if !contains([]string{"anatomy", "frame", "head"}, k.Scope) {
+		e["kit.scope"] = "anatomy, frame yoki head"
 	}
+	k.Prompts.validate(e)
 	if k.Retry < 0 || k.Retry > 1 {
 		e["kit.retry"] = "0 yoki 1"
 	}
@@ -264,6 +268,14 @@ type PhotoAnalysis struct {
 	Framing       string `json:"framing"`        // headshot | half | full
 	Notes         string `json:"notes"`          // short remark for the admin
 	Skipped       bool   `json:"skipped,omitempty"`
+	// strict mode (prompt of 29.11): identity-reference quality
+	FaceAngle    string `json:"face_angle,omitempty"`    // frontal | three_quarter | profile | unknown
+	HeadTilt     string `json:"head_tilt,omitempty"`     // none | slight | strong
+	FaceOccluded bool   `json:"face_occluded,omitempty"` // important features hidden
+	ImageQuality string `json:"image_quality,omitempty"` // high | medium | low
+	Lighting     string `json:"lighting,omitempty"`      // even | uneven | dark | overexposed
+	Expression   string `json:"expression,omitempty"`    // neutral | smiling | other
+	Suitable     *bool  `json:"suitable,omitempty"`      // enough facial information for the portrait
 	// What the editor decided (filled by the service, shown in the admin)
 	Studio        bool `json:"studio"`
 	HeadShoulders bool `json:"head_shoulders"`
@@ -280,6 +292,27 @@ var analysisSchema = map[string]any{
 		"wearing_jersey": map[string]any{"type": "boolean"},
 		"framing":        map[string]any{"type": "string", "enum": []string{"headshot", "half", "full"}},
 		"notes":          map[string]any{"type": "string"},
+	},
+}
+
+// identitySchema is analysisSchema plus the identity-reference fields of the strict mode.
+var identitySchema = map[string]any{
+	"type": "object", "additionalProperties": false,
+	"required": []string{"people", "face_visible", "graphic", "wearing_jersey", "framing", "notes", "face_angle", "head_tilt", "face_occluded", "image_quality", "lighting", "expression", "suitable"},
+	"properties": map[string]any{
+		"people":         map[string]any{"type": "integer"},
+		"face_visible":   map[string]any{"type": "boolean"},
+		"graphic":        map[string]any{"type": "boolean"},
+		"wearing_jersey": map[string]any{"type": "boolean"},
+		"framing":        map[string]any{"type": "string", "enum": []string{"headshot", "half", "full"}},
+		"notes":          map[string]any{"type": "string"},
+		"face_angle":     map[string]any{"type": "string", "enum": []string{"frontal", "three_quarter", "profile", "unknown"}},
+		"head_tilt":      map[string]any{"type": "string", "enum": []string{"none", "slight", "strong"}},
+		"face_occluded":  map[string]any{"type": "boolean"},
+		"image_quality":  map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}},
+		"lighting":       map[string]any{"type": "string", "enum": []string{"even", "uneven", "dark", "overexposed"}},
+		"expression":     map[string]any{"type": "string", "enum": []string{"neutral", "smiling", "other"}},
+		"suitable":       map[string]any{"type": "boolean"},
 	},
 }
 
@@ -599,13 +632,17 @@ func (s *Service) Dress(ctx context.Context, in DressInput) (DressResult, error)
 }
 
 func (s *Service) analyze(ctx context.Context, st Settings, order []string, photo AssetIn) (*PhotoAnalysis, error) {
+	return s.analyzeWith(ctx, st, order, photo, analyzeSystem, "Analyse this photo.", analysisSchema)
+}
+
+func (s *Service) analyzeWith(ctx context.Context, st Settings, order []string, photo AssetIn, system, user string, schema map[string]any) (*PhotoAnalysis, error) {
 	var lastErr error
 	for _, name := range order {
 		c, _, err := s.st.credentials(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := s.provs[name].Ask(ctx, c, st.TextModel[name], analyzeSystem, "Analyse this photo.", []Ref{{Label: "photo", Mime: photo.Mime, Data: photo.Data}}, "photo_analysis", analysisSchema)
+		raw, err := s.provs[name].Ask(ctx, c, st.TextModel[name], system, user, []Ref{{Label: "photo", Mime: photo.Mime, Data: photo.Data}}, "photo_analysis", schema)
 		if err == nil {
 			var a PhotoAnalysis
 			if err = json.Unmarshal(raw, &a); err == nil {

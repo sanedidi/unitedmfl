@@ -40,6 +40,8 @@ export type AiSettings = {
   default_assets: Record<string, boolean>;
   max_assets: number;
   kit: KitSettings;
+  /** read-only: built-in strict-mode prompts */
+  kit_prompt_defaults?: KitPrompts;
 };
 
 export type KitSettings = {
@@ -61,8 +63,13 @@ export type KitSettings = {
   shrink: boolean;
   reuse: boolean;
   retry: number;
-  scope?: "body" | "head";
+  /** anatomy: the master's head/neck/arm placeholders; frame: all but the jersey; head: the square around the head */
+  scope?: "anatomy" | "frame" | "head";
+  prompts: KitPrompts;
 };
+
+export type KitPromptKey = "orient_system" | "orient_user" | "passport_system" | "passport_user" | "etalon" | "element_file" | "element_photo" | "analyze_system" | "analyze_user" | "player" | "player_head" | "player_multi";
+export type KitPrompts = Record<KitPromptKey, string>;
 
 export type AiImage = { url: string; mime: string; width: number; height: number };
 export type AiGeneration = {

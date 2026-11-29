@@ -406,6 +406,7 @@ func buildPlate(master *image.RGBA, k keyColor) (plate *image.RGBA, alpha *image
 		return nil, nil, Zone{}, exact, errNoPlaceholder
 	}
 	head = dilate(head, w, h, 3) // swallow the anti-aliased rim of the key colour
+	arms := armPlaceholders(master, k, head, w, h)
 
 	// the plate: subject over the studio backdrop
 	plate = image.NewRGBA(master.Bounds())
@@ -424,8 +425,8 @@ func buildPlate(master *image.RGBA, k keyColor) (plate *image.RGBA, alpha *image
 		}
 	}
 	sil := color.RGBA{uint8(int(bg.R) * 78 / 100), uint8(int(bg.G) * 78 / 100), uint8(int(bg.B) * 78 / 100), 0xFF}
-	for i, v := range head {
-		if v {
+	for i := range head {
+		if head[i] || arms[i] {
 			plate.SetRGBA(i%w, i/w, sil)
 		}
 	}
@@ -495,6 +496,33 @@ func buildPlate(master *image.RGBA, k keyColor) (plate *image.RGBA, alpha *image
 		}
 	}
 
+	// bare arms below the sleeves (masters made with arm placeholders): editable too,
+	// with a little backdrop around them; the jersey stays locked
+	grow := dilate(arms, w, h, 14)
+	ed := make([]uint8, w*h)
+	for i, g := range grow {
+		if !g {
+			continue
+		}
+		c := master.RGBAAt(i%w, i/w)
+		if arms[i] || (exact && c.A < 128) || (!exact && near(c, bg, 26)) {
+			ed[i] = 255
+		}
+	}
+	softArms := boxBlur(ed, w, h, 2)
+	for i := range ed {
+		if ed[i] == 0 {
+			continue
+		}
+		a := softArms[i]
+		if arms[i] {
+			a = 255
+		}
+		if a > alpha.Pix[i] {
+			alpha.Pix[i] = a
+		}
+	}
+
 	// square around the head with the shoulders below it
 	// (a multiple of 16 and at least 816 px, so the model can paint it 1:1)
 	side := max(area2.Dx(), area2.Dy()*128/100, 816)
@@ -507,6 +535,32 @@ func buildPlate(master *image.RGBA, k keyColor) (plate *image.RGBA, alpha *image
 	zy := min(max(area2.Min.Y, 0), h-side)
 	zone = Zone{X: zx, Y: zy, W: side, H: side, Face: box.Dx() * 62 / 100}
 	return plate, alpha, zone, exact, nil
+}
+
+// armPlaceholders finds the bare arms the master shows in the key colour: every
+// key-coloured blob outside the head that is not a speck. Older masters have none.
+func armPlaceholders(master *image.RGBA, k keyColor, head []bool, w, h int) []bool {
+	key := make([]bool, w*h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := y*w + x
+			c := master.RGBAAt(x, y)
+			key[i] = !head[i] && c.A >= 128 && k.match(unmul(c))
+		}
+	}
+	out := make([]bool, w*h)
+	for {
+		blob, _, n := largestBlob(key, w, h)
+		if n < w*h/2500 {
+			break
+		}
+		for i, v := range blob {
+			if v {
+				out[i], key[i] = true, false
+			}
+		}
+	}
+	return dilate(out, w, h, 2) // the anti-aliased rim of the key colour
 }
 
 // maskPNG is the OpenAI edit mask for the zone, size×size: transparent where the head may be painted.

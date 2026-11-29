@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/api";
 import { useDebounced, useLoad } from "@/lib/hooks";
 import { fmtDateTime } from "@/lib/format";
 import { aiApi, PROVIDER_LABEL, QUALITY_LABEL, STATUS_LABEL, type AiGeneration, type AiSettings, type ProviderName, type ProviderView } from "@/lib/ai";
+import { KitPromptsCard, KitPromptsHelp } from "@/components/KitPrompts";
 import { PageHead } from "@/components/Layout";
 import { Badge, Empty, ErrorBox, Field, Loading, Pager, useConfirm, useToast } from "@/components/ui";
 import { I } from "@/components/Icons";
@@ -254,6 +255,9 @@ function SettingsTab() {
       <div className="edit-layout">
         <div className="stack" style={{ gap: 24 }}>
           <KitSettingsCard kit={s.kit} err={err} onChange={(kit) => set({ kit })} />
+          {s.kit.mode !== "free" && s.kit.prompts && (
+            <KitPromptsCard prompts={s.kit.prompts} defaults={s.kit_prompt_defaults} err={err} onChange={(prompts) => set({ kit: { ...s.kit, prompts } })} />
+          )}
           <div className="card">
             <div className="card-head"><h3>{tx("Model")}</h3></div>
             <div className="card-pad stack" style={{ gap: 16 }}>
@@ -358,6 +362,7 @@ function SettingsTab() {
         </div>
 
         <aside className="stack" style={{ gap: 24 }}>
+          {s.kit.mode !== "free" && <KitPromptsHelp />}
           <div className="card">
             <div className="card-head"><h3>{tx("Assetlar")}</h3></div>
             <div className="card-pad stack" style={{ gap: 12 }}>

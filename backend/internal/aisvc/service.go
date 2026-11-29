@@ -146,7 +146,12 @@ func (s *Service) DeleteProvider(ctx context.Context, name string) error {
 }
 
 // Settings returns the current settings (defaults merged in).
-func (s *Service) Settings(ctx context.Context) (Settings, error) { return s.st.settings(ctx) }
+func (s *Service) Settings(ctx context.Context) (Settings, error) {
+	st, err := s.st.settings(ctx)
+	d := DefaultKitPrompts
+	st.KitPromptDefaults = &d
+	return st, err
+}
 
 // SaveSettings validates and stores new settings.
 func (s *Service) SaveSettings(ctx context.Context, st Settings) (Settings, error) {
@@ -158,9 +163,15 @@ func (s *Service) SaveSettings(ctx context.Context, st Settings) (Settings, erro
 		}
 		return Settings{}, httpx.Validation(m)
 	}
-	if err := s.st.saveSettings(ctx, st); err != nil {
+	// a prompt equal to the built-in one is stored empty, so it follows future defaults
+	stored := st
+	stored.KitPromptDefaults = nil
+	stored.Kit.Prompts = st.Kit.Prompts.stripDefaults()
+	if err := s.st.saveSettings(ctx, stored); err != nil {
 		return Settings{}, err
 	}
+	d := DefaultKitPrompts
+	st.KitPromptDefaults = &d
 	return st, nil
 }
 

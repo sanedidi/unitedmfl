@@ -42,6 +42,9 @@ type Settings struct {
 	MaxAssets     int             `json:"max_assets"`
 
 	Kit KitSettings `json:"kit"` // dressing players in the team kit
+
+	// read-only: the built-in strict-mode prompts, so the admin can show «Standart» and reset
+	KitPromptDefaults *KitPrompts `json:"kit_prompt_defaults,omitempty"`
 }
 
 const defaultInstruction = "Sen sport fotosuratchisi va art-direktorsan. Foydalanuvchi tavsifini rasm modeli uchun aniq promptga aylantir: kadr, rakurs, yorug‘lik, ranglar (grafit, laym), banner ko‘rinishiga qarab matn uchun bo‘sh zona va assetlar joylashuvi. Matn va yozuv qo‘shma. Mazmunni o‘zgartirma."
