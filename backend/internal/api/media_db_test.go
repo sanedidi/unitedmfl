@@ -192,6 +192,20 @@ func TestMediaPlan(t *testing.T) {
 	if c := call(admin, "PUT", fmt.Sprintf("/media/teams/%d/manager", pxi), map[string]string{"name": "x", "phone": "12"}, nil); c != 422 {
 		t.Fatalf("bad phone: %d", c)
 	}
+	// the team page («Menejer» card): the editor has no Media reja but edits teams
+	if c := call(editor, "PUT", fmt.Sprintf("/media/teams/%d/manager", pxi), map[string]string{"name": "Aziz R.", "phone": "+998 97 111 33 10"}, nil); c != 403 {
+		t.Fatalf("editor through media: %d", c)
+	}
+	if c := call(editor, "PUT", fmt.Sprintf("/teams/%d/manager", pxi), map[string]string{"name": "Aziz R.", "phone": "97 111 33 10"}, &mt); c != 200 || mt.ManagerPhone != "998971113310" {
+		t.Fatalf("editor sets the manager on the team page: %d %+v", c, mt)
+	}
+	var tm struct {
+		Team mediaTeam `json:"team"`
+		Bot  bool      `json:"bot"`
+	}
+	if c := call(editor, "GET", fmt.Sprintf("/teams/%d/manager", pxi), nil, &tm); c != 200 || tm.Team.ManagerName != "Aziz R." || tm.Team.ManagerPhone != "998971113310" {
+		t.Fatalf("team manager: %d %+v", c, tm)
+	}
 
 	// --- the admin pastes a link for Prime XI: account checked from the team card ---
 	chaq := find(g, pxi, "Chaqiruv — guruhga")

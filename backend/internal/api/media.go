@@ -54,6 +54,32 @@ func (s *Server) mountMedia(r chi.Router) {
 		r.Delete("/media/templates/{id}", s.mediaDeleteTemplate)
 		r.Put("/media/teams/{id}/manager", s.mediaSetManager)
 	})
+	// the same manager from the team page («Menejer» card): part of editing a team
+	r.Group(func(r chi.Router) {
+		r.Use(s.canEdit(auth.PermTeams))
+		r.Get("/teams/{id}/manager", s.teamManager)
+		r.Put("/teams/{id}/manager", s.mediaSetManager)
+	})
+}
+
+// teamManager is the team's media manager with the Telegram accounts linked to
+// that phone in the media bot; bot tells whether the media bot is configured.
+func (s *Server) teamManager(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	teams, err := s.mediaTeams(r.Context(), []int64{id})
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if len(teams) == 0 {
+		httpx.Fail(w, r, httpx.ErrNotFound)
+		return
+	}
+	httpx.JSON(w, 200, map[string]any{"team": teams[0], "bot": s.Cfg.MediaBotToken != ""})
 }
 
 // mediaNow is the clock of the media handlers (tests move it).

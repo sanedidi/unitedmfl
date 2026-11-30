@@ -64,8 +64,8 @@ export function TeamApplicationCard({ teamId, team }: { teamId: number; team: Re
       </div>
       <div className="card-pad stack" style={{ gap: 12 }}>
         <div className="alert info small"><I.alert size={14} /><span>{otherManager
-          ? tx("Media-botdagi jamoa menejeri hozir boshqa: {0}, +{1}. O‘zgartirish: Media reja → Menejerlar.", team?.manager_name || "—", managerPhone)
-          : tx("Bu telefon media-botda jamoa menejeri raqami sifatida ishlatiladi. O‘zgartirish: Media reja → Menejerlar.")}</span></div>
+          ? tx("Media-botdagi jamoa menejeri hozir boshqa: {0}, +{1}. O‘zgartirish: «Menejer» kartasida (o‘ngda).", team?.manager_name || "—", managerPhone)
+          : tx("Bu telefon media-botda jamoa menejeri raqami sifatida ishlatiladi. O‘zgartirish: «Menejer» kartasida (o‘ngda).")}</span></div>
         <div className="caps-label">{tx("Roziliklar")}</div>
       </div>
       <div className="kv-list">

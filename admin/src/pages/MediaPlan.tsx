@@ -24,7 +24,7 @@ export type MTask = {
   reviewed_by: string; comment: string; note: string; final_date: string; state: State; label: string;
   item_id: number | null; custom: boolean; edited: string[];
 };
-type MTeam = { id: number; name: string; short_name: string; crest_url: string; instagram: string; manager_name: string; manager_phone: string; bot: { username: string; name: string }[] };
+export type MTeam = { id: number; name: string; short_name: string; crest_url: string; instagram: string; manager_name: string; manager_phone: string; bot: { username: string; name: string }[] };
 type PlanSum = { id: number; group_id: number; final_match_id: number | null; final_date: string; team_ids: number[]; match_date: string;
   template_id: number; template_name: string; cycle_days: number; pending_date: string; start: string; end: string; total: number; done: number; review: number; overdue: number; today: number };
 type Overview = {
@@ -459,7 +459,7 @@ function cellSub(t: MTask) {
 }
 
 /** +998901234567 → +998 90 123 45 67 */
-const fmtPhone = (p: string) => (/^998\d{9}$/.test(p) ? `+998 ${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8, 10)} ${p.slice(10)}` : `+${p}`);
+export const fmtPhone = (p: string) => (/^998\d{9}$/.test(p) ? `+998 ${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8, 10)} ${p.slice(10)}` : `+${p}`);
 
 function CellIcon({ s }: { s: State }) {
   switch (s) {
@@ -1023,7 +1023,8 @@ function MoveModal({ plan, groupID, pending, onClose, onDone }: { plan: PlanSum;
 }
 
 /* ---------- manager and order ---------- */
-function ManagerModal({ team, onClose, onDone }: { team: MTeam; onClose: () => void; onDone: () => void }) {
+/** Sets the team's media manager; path is where it is saved (the team page uses /admin/teams/{id}/manager, permission «teams»). */
+export function ManagerModal({ team, path, onClose, onDone }: { team: Pick<MTeam, "id" | "name" | "manager_name" | "manager_phone">; path?: string; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [name, setName] = useState(team.manager_name);
   const [phone, setPhone] = useState(team.manager_phone ? fmtPhone(team.manager_phone) : "");
@@ -1033,7 +1034,7 @@ function ManagerModal({ team, onClose, onDone }: { team: MTeam; onClose: () => v
     setBusy(true);
     setErr({});
     try {
-      await api.put(`/admin/media/teams/${team.id}/manager`, clear ? { name: "", phone: "" } : { name, phone });
+      await api.put(path || `/admin/media/teams/${team.id}/manager`, clear ? { name: "", phone: "" } : { name, phone });
       toast(clear ? tx("Menejer olib tashlandi") : tx("Menejer saqlandi"));
       onDone();
     } catch (e: any) {
