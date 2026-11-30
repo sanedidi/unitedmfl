@@ -22,9 +22,11 @@ export type MTask = {
   target_team_id: number | null; target_name: string; day_offset: number; due_date: string; locked: boolean;
   status: string; link: string; checks: Checks; submitted_at: string | null; submitted_by: string; reviewed_at: string | null;
   reviewed_by: string; comment: string; note: string; final_date: string; state: State; label: string;
+  item_id: number | null; custom: boolean; edited: string[];
 };
 type MTeam = { id: number; name: string; short_name: string; crest_url: string; instagram: string; manager_name: string; manager_phone: string; bot: { username: string; name: string }[] };
-type PlanSum = { id: number; group_id: number; final_match_id: number | null; final_date: string; team_ids: number[]; match_date: string; pending_date: string; start: string; end: string; total: number; done: number; review: number; overdue: number; today: number };
+type PlanSum = { id: number; group_id: number; final_match_id: number | null; final_date: string; team_ids: number[]; match_date: string;
+  template_id: number; template_name: string; cycle_days: number; pending_date: string; start: string; end: string; total: number; done: number; review: number; overdue: number; today: number };
 type Overview = {
   bot: boolean; today: string;
   kpi: { today_total: number; today_sent: number; review: number; overdue: number; done: number; total: number };
@@ -36,6 +38,7 @@ type GroupData = {
   bot: boolean; today: string; group: { id: number; code: string; name: string }; plan: PlanSum | null; final_match: FinalMatch | null;
   teams: MTeam[]; tasks: MTask[]; activity: MEvent[]; members_changed: boolean; members: number[] | null;
 };
+type Template = { id: number; name: string; note: string; cycle_days: number; is_default: boolean; items: number; groups: string[] };
 type Item = { id: number; ord: number; title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string; rival: number; offsets: number[] };
 type Settings = {
   evening_on: boolean; evening_time: string; morning_on: boolean; morning_time: string; deadline_time: string; overdue_on: boolean; overdue_time: string;
@@ -88,7 +91,9 @@ export function MediaSection() {
     <Routes>
       <Route index element={<MediaOverview />} />
       <Route path="groups/:id" element={<MediaGroup />} />
-      <Route path="template" element={<MediaTemplate />} />
+      <Route path="templates" element={<MediaTemplates />} />
+      <Route path="templates/:id" element={<MediaTemplate />} />
+      <Route path="template" element={<MediaTemplates />} />
       <Route path="review" element={<MediaReview />} />
       <Route path="*" element={<Empty title={tx("Sahifa topilmadi")} />} />
     </Routes>
@@ -117,7 +122,7 @@ function MediaOverview() {
     <>
       <PageHead title={tx("Media reja")} sub={tx("Har bir guruh uchun Instagram reja: topshiriqlar final o‘yin sanasidan hisoblanadi, bot menejerlarga eslatadi")}
         actions={<>
-          <Link className="btn" to="/media/template">{tx("Shablon")}</Link>
+          <Link className="btn" to="/media/templates">{tx("Shablonlar")}</Link>
           <Link className="btn btn-primary" to="/media/review">{tx("Tekshiruv · {0}", k.review)}</Link>
         </>} />
       {!data.bot && <BotOff />}
@@ -168,7 +173,7 @@ function MediaOverview() {
           </table>
         </div>
       )}
-      <div className="mr-note"><I.calendar size={16} /><span>{tx("Guruh uchun final o‘yin tanlansa, reja shablondan o‘zi tuziladi: har bir jamoa uchun 7 ta topshiriq. Match sanasi ko‘chirilsa, reja surishni taklif qiladi.")}</span></div>
+      <div className="mr-note"><I.calendar size={16} /><span>{tx("Guruh uchun shablon va final o‘yin tanlansa, reja o‘zi tuziladi. Har bir guruhga o‘z shabloni, har bir jamoaga alohida topshiriq berish mumkin. Match sanasi ko‘chirilsa, reja surishni taklif qiladi.")}</span></div>
     </>
   );
 }
@@ -196,6 +201,8 @@ function MediaGroup() {
   const [move, setMove] = useState<"pending" | "manual" | null>(null);
   const [manager, setManager] = useState<MTeam | null>(null);
   const [order, setOrder] = useState(false);
+  const [adding, setAdding] = useState<{ team?: number; date?: string } | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (error) return <ErrorBox error={error} retry={reload} />;
@@ -265,7 +272,7 @@ function MediaGroup() {
           <Allowed to="edit"><button className="btn btn-sm" onClick={syncMembers}>{tx("Rejani yangilash")}</button></Allowed>
         </div>
       )}
-      {!p ? <CreatePlan groupID={gid} hasTeams={data.teams.length > 0} onDone={reload} /> : (
+      {!p ? <CreatePlan groupID={gid} hasTeams={data.teams.length > 0} teams={data.teams.length} onDone={reload} /> : (
         <>
           <div className="card mr-anchor">
             <div className="mr-anchor-final">
@@ -275,6 +282,12 @@ function MediaGroup() {
                 <Link to={`/matches/${data.final_match.id}`} className="sec small row" style={{ gap: 6 }}><I.link size={14} />{data.final_match.home} — {data.final_match.away}{data.final_match.venue ? ` · ${data.final_match.venue}` : ""}</Link>
               ) : <span className="muted small">{tx("Sana qo‘lda kiritilgan — match bilan bog‘lanmagan")}</span>}
               <span className="muted small">{tx("Match sanasi o‘zgarsa, bajarilmagan topshiriqlarni surish taklif qilinadi")}</span>
+            </div>
+            <div className="mr-anchor-col">
+              <div className="mr-over">{tx("Shablon")}</div>
+              <b>{p.template_name}</b>
+              <span className="muted small">{tx("{0} kunlik sikl", p.cycle_days)}</span>
+              {pg.edit && <button className="btn btn-ghost btn-sm mr-link-btn" onClick={() => setSwitching(true)}><I.refresh size={13} /> {tx("Almashtirish")}</button>}
             </div>
             <div className="mr-anchor-col">
               <div className="mr-over">{tx("Davr")}</div>
@@ -297,7 +310,7 @@ function MediaGroup() {
               </div>
             </Allowed>
           </div>
-          <PlanGrid data={data} plan={p} onTask={setTask} onOrder={pg.edit ? () => setOrder(true) : undefined} />
+          <PlanGrid data={data} plan={p} onTask={setTask} onOrder={pg.edit ? () => setOrder(true) : undefined} onAdd={pg.edit ? (team, date) => setAdding({ team, date }) : undefined} />
           <div className="grid g2" style={{ marginTop: 24, alignItems: "start" }}>
             <div className="card">
               <div className="card-head"><h3>{tx("Menejerlar va bot")}</h3></div>
@@ -333,7 +346,9 @@ function MediaGroup() {
           </div>
         </>
       )}
-      {task && <TaskDrawer id={task} team={data.teams} onClose={() => setTask(null)} onChange={reload} />}
+      {task && <TaskDrawer id={task} team={data.teams} teamIDs={p?.team_ids || []} onClose={() => setTask(null)} onChange={reload} />}
+      {adding && p && <AddTaskModal plan={p} teams={data.teams} team={adding.team} date={adding.date} bot={data.bot} onClose={() => setAdding(null)} onDone={() => { setAdding(null); reload(); }} />}
+      {switching && p && <SwitchModal plan={p} groupCode={data.group.code} bot={data.bot} onClose={() => setSwitching(false)} onDone={() => { setSwitching(false); reload(); }} />}
       {move && p && <MoveModal plan={p} groupID={gid} pending={move === "pending"} onClose={() => setMove(null)} onDone={() => { setMove(null); reload(); }} />}
       {manager && <ManagerModal team={manager} onClose={() => setManager(null)} onDone={() => { setManager(null); reload(); }} />}
       {order && p && <OrderModal plan={p} teams={data.teams} onClose={() => setOrder(false)} onDone={() => { setOrder(false); reload(); }} />}
@@ -341,7 +356,7 @@ function MediaGroup() {
   );
 }
 
-function PlanGrid({ data, plan, onTask, onOrder }: { data: GroupData; plan: PlanSum; onTask: (id: number) => void; onOrder?: () => void }) {
+function PlanGrid({ data, plan, onTask, onOrder, onAdd }: { data: GroupData; plan: PlanSum; onTask: (id: number) => void; onOrder?: () => void; onAdd?: (team?: number, date?: string) => void }) {
   const days = useMemo(() => {
     const n = diffDays(plan.start, plan.end);
     return Array.from({ length: Math.max(1, n + 1) }, (_, i) => addDays(plan.start, i));
@@ -357,13 +372,14 @@ function PlanGrid({ data, plan, onTask, onOrder }: { data: GroupData; plan: Plan
   // stages: from the first team's tasks; a band runs until the next stage starts
   const phases = useMemo(() => {
     const first = plan.team_ids[0];
-    const mine = data.tasks.filter((t) => t.team_id === first);
+    const mine = data.tasks.filter((t) => t.team_id === first && !t.custom);
     const stages = [...new Set(mine.map((t) => t.stage))].sort((a, b) => a - b);
     const starts = stages.map((s) => mine.filter((t) => t.stage === s).reduce((d, t) => (t.due_date < d ? t.due_date : d), "9999"));
+    if (!stages.length) return [{ stage: 0, span: Math.max(1, diffDays(plan.start, plan.end) + 1), title: tx("Maxsus topshiriqlar"), sub: "" }];
     return stages.map((s, i) => {
       const from = i === 0 ? plan.start : starts[i];
       const to = i + 1 < stages.length ? addDays(starts[i + 1], -1) : plan.end;
-      const ts = data.tasks.filter((t) => t.stage === s);
+      const ts = data.tasks.filter((t) => t.stage === s && !t.custom);
       const names = [...new Set(ts.map((t) => (t.sponsor ? tx("Homiy") : t.short || t.title).toLowerCase()))];
       const joined = names.join(lang === "ru" ? " и " : " va ");
       const blog = ts.some((t) => t.with_bloggers);
@@ -377,7 +393,7 @@ function PlanGrid({ data, plan, onTask, onOrder }: { data: GroupData; plan: Plan
       <div className="mr-grid" style={{ gridTemplateColumns: cols }}>
         <div />
         {phases.map((ph) => <div key={ph.stage} className="mr-phase" style={{ gridColumn: `span ${ph.span}` }}><b>{ph.title}</b><span>{ph.sub}</span></div>)}
-        <div className="mr-th">{tx("Jamoa")}{onOrder && <button className="btn btn-ghost btn-sm mr-order" onClick={onOrder} title={tx("Jamoalar tartibi")}>⇅</button>}</div>
+        <div className="mr-th">{tx("Jamoa")}{onOrder && <button className="btn btn-ghost btn-sm mr-order" onClick={onOrder} title={tx("Jamoalar tartibi")}>⇅</button>}{onAdd && <button className="btn btn-ghost btn-sm mr-order" onClick={() => onAdd()} title={tx("Bir nechta jamoaga topshiriq")}>+</button>}</div>
         {days.map((d) => {
           const off = diffDays(plan.final_date, d);
           const today = d === data.today;
@@ -399,15 +415,20 @@ function PlanGrid({ data, plan, onTask, onOrder }: { data: GroupData; plan: Plan
                 <span className="muted small ellipsis" style={{ display: "block" }}>{tx("{0}-jamoa", pos + 1)}{team.manager_name ? ` · ${team.manager_name}` : ""}</span>
                 <BotStatus team={team} />
               </div>
+              {onAdd && <button className="btn btn-ghost btn-icon btn-sm mr-lead-add" title={tx("Topshiriq qo‘shish")} onClick={() => onAdd(tid)}><I.plus size={15} /></button>}
             </div>,
             ...days.map((d) => {
               const list = byCell.get(`${tid}:${d}`) || [];
-              if (!list.length) return <div key={`${tid}${d}`} className={`mr-empty${d === data.today ? " today" : ""}`} />;
+              if (!list.length) {
+                return onAdd
+                  ? <button key={`${tid}${d}`} className={`mr-empty mr-empty-add${d === data.today ? " today" : ""}`} onClick={() => onAdd(tid, d)} title={tx("Topshiriq qo‘shish")}><span><I.plus size={13} /> {tx("Qo‘shish")}</span></button>
+                  : <div key={`${tid}${d}`} className={`mr-empty${d === data.today ? " today" : ""}`} />;
+              }
               return (
                 <div key={`${tid}${d}`} className="mr-cellwrap">
                   {list.map((t) => (
-                    <button key={t.id} className={`mr-cell mr-${t.state}`} onClick={() => onTask(t.id)} title={t.label}>
-                      <span className="mr-cell-top"><b>{t.sponsor ? tx("Homiy") : t.short || t.title}</b>{t.locked && <I.lock size={11} />}<CellIcon s={t.state} /></span>
+                    <button key={t.id} className={`mr-cell mr-${t.state}${t.custom ? " mr-custom" : ""}`} onClick={() => onTask(t.id)} title={t.custom ? `${t.label} · ${tx("Maxsus")}` : t.label}>
+                      <span className="mr-cell-top"><b>{t.sponsor ? tx("Homiy") : t.short || t.title}</b>{t.locked && <I.lock size={11} />}{t.custom && <span className="mr-star">★</span>}<CellIcon s={t.state} /></span>
                       <span className="mr-cell-sub">{cellSub(t)}<SponsorTag s={t.sponsor} /></span>
                     </button>
                   ))}
@@ -419,7 +440,8 @@ function PlanGrid({ data, plan, onTask, onOrder }: { data: GroupData; plan: Plan
       </div>
       <div className="mr-legend">
         {LEGEND.map((s) => <StatePill key={s} state={s} />)}
-        <span className="muted small">{tx("Katakni bosing — topshiriq tafsiloti va tekshiruv.")}</span>
+        <span className="mr-pill mr-custom-pill">★ {tx("Maxsus — shablondan emas, jamoaga qo‘lda")}</span>
+        <span className="muted small">{onAdd ? tx("Katakni bosing — tafsilot; bo‘sh katak yoki «+» — topshiriq qo‘shish.") : tx("Katakni bosing — topshiriq tafsiloti va tekshiruv.")}</span>
       </div>
     </div>
   );
@@ -450,10 +472,12 @@ function CellIcon({ s }: { s: State }) {
   }
 }
 
-/* ---------- create a plan ---------- */
-function CreatePlan({ groupID, hasTeams, onDone }: { groupID: number; hasTeams: boolean; onDone: () => void }) {
+/* ---------- create a plan (T3) ---------- */
+function CreatePlan({ groupID, hasTeams, teams, onDone }: { groupID: number; hasTeams: boolean; teams: number; onDone: () => void }) {
   const toast = useToast();
   const cands = useLoad(() => api.get<{ items: FinalMatch[] }>(`/admin/media/groups/${groupID}/matches`), [groupID]);
+  const tpls = useLoad(() => api.get<{ items: Template[] }>("/admin/media/templates"), []);
+  const [tplID, setTplID] = useState<number>(0);
   const [mode, setMode] = useState<"match" | "date">("match");
   const [matchID, setMatchID] = useState<number | "">("");
   const [date, setDate] = useState("");
@@ -464,10 +488,16 @@ function CreatePlan({ groupID, hasTeams, onDone }: { groupID: number; hasTeams: 
     if (list.length && matchID === "") setMatchID(list[0].id);
     if (cands.data && !list.length) setMode("date");
   }, [cands.data, matchID]);
+  useEffect(() => {
+    const list = tpls.data?.items || [];
+    if (!tplID && list.length) setTplID((list.find((t) => t.is_default && t.items > 0) || list.find((t) => t.items > 0) || list[0]).id);
+  }, [tpls.data, tplID]);
+  const tpl = (tpls.data?.items || []).find((t) => t.id === tplID);
+  const final = mode === "match" ? (cands.data?.items || []).find((m) => m.id === matchID)?.day || "" : date;
   async function create() {
     setBusy(true);
     try {
-      await api.post(`/admin/media/groups/${groupID}/plan`, mode === "match" ? { final_match_id: matchID || null } : { final_date: date });
+      await api.post(`/admin/media/groups/${groupID}/plan`, mode === "match" ? { final_match_id: matchID || null, template_id: tplID } : { final_date: date, template_id: tplID });
       toast(tx("Reja tuzildi"));
       onDone();
     } catch (e) {
@@ -480,33 +510,62 @@ function CreatePlan({ groupID, hasTeams, onDone }: { groupID: number; hasTeams: 
   return (
     <div className="card card-pad mr-create">
       <h2 className="mr-h2">{tx("Reja hali tuzilmagan")}</h2>
-      <p className="sec">{tx("Guruhning final o‘yinini tanlang — shablondagi topshiriqlar shu kundan orqaga hisoblanadi (D−10 … D).")}</p>
+      <p className="sec">{tx("Shablonni va guruhning final o‘yinini tanlang — topshiriqlar shu kundan orqaga hisoblanadi.")}</p>
       {!pg.edit ? <p className="muted">{tx("Reja tuzish uchun «Media reja» sahifasini tahrirlash huquqi kerak.")}</p> : (
-        <>
-          <div className="seg" style={{ marginBottom: 16 }}>
-            <button aria-pressed={mode === "match"} onClick={() => setMode("match")}>{tx("Matchdan")}</button>
-            <button aria-pressed={mode === "date"} onClick={() => setMode("date")}>{tx("Sanani qo‘lda")}</button>
+        <div className="stack" style={{ gap: 20 }}>
+          <div>
+            <div className="mr-over" style={{ marginBottom: 8 }}>{tx("1. Shablon")}</div>
+            <div className="mr-tpl-cards">
+              {(tpls.data?.items || []).map((t) => (
+                <label key={t.id} className={`mr-tpl-card${t.id === tplID ? " on" : ""}${t.items ? "" : " off"}`}>
+                  <input type="radio" name="tpl" checked={t.id === tplID} disabled={!t.items} onChange={() => setTplID(t.id)} />
+                  <span className="grow">
+                    <b>{t.name}{t.is_default && <span className="tag" style={{ marginLeft: 6 }}>{tx("Asosiy")}</span>}</b>
+                    <small>{t.items ? tx("{0} topshiriq · {1} kunlik sikl", t.items, t.cycle_days) : tx("Topshiriq yo‘q")}</small>
+                    {t.note && <small className="muted">{t.note}</small>}
+                  </span>
+                </label>
+              ))}
+              <Link to="/media/templates" className="mr-tpl-card mr-tpl-new"><I.plus size={16} /> {tx("Shablonlar")}</Link>
+            </div>
           </div>
-          {mode === "match" ? (
-            <Field label={tx("Final o‘yin")} hint={!cands.data?.items.length ? tx("Guruh jamoalarining sanasi kiritilgan matchlari yo‘q") : tx("Match sanasi o‘zgarsa, reja surishni taklif qiladi")}>
-              <select className="select" value={matchID} onChange={(e) => setMatchID(e.target.value ? Number(e.target.value) : "")}>
-                {(cands.data?.items || []).map((m) => <option key={m.id} value={m.id}>{short(m.day)} · {m.home} — {m.away}{m.venue ? ` · ${m.venue}` : ""}</option>)}
-              </select>
-            </Field>
-          ) : (
-            <Field label={tx("Final kuni")}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} style={{ maxWidth: 220 }} /></Field>
+          <div>
+            <div className="mr-over" style={{ marginBottom: 8 }}>{tx("2. Final o‘yin")}</div>
+            <div className="seg" style={{ marginBottom: 12 }}>
+              <button aria-pressed={mode === "match"} onClick={() => setMode("match")}>{tx("Matchdan")}</button>
+              <button aria-pressed={mode === "date"} onClick={() => setMode("date")}>{tx("Sanani qo‘lda")}</button>
+            </div>
+            {mode === "match" ? (
+              <Field label={tx("Final o‘yin")} hint={!cands.data?.items.length ? tx("Guruh jamoalarining sanasi kiritilgan matchlari yo‘q") : tx("Match sanasi o‘zgarsa, reja surishni taklif qiladi")}>
+                <select className="select" value={matchID} onChange={(e) => setMatchID(e.target.value ? Number(e.target.value) : "")}>
+                  {(cands.data?.items || []).map((m) => <option key={m.id} value={m.id}>{short(m.day)} · {m.home} — {m.away}{m.venue ? ` · ${m.venue}` : ""}</option>)}
+                </select>
+              </Field>
+            ) : (
+              <Field label={tx("Final kuni")}><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} style={{ maxWidth: 220 }} /></Field>
+            )}
+          </div>
+          {tpl && tpl.items > 0 && (
+            <div className="mr-hint">
+              {tx("{0} jamoa × {1} topshiriq = {2}", teams, tpl.items, teams * tpl.items)}
+              {final && ` · ${short(addDays(final, -(tpl.cycle_days - 1)))} – ${short(final)}`}
+            </div>
           )}
-          <button className="btn btn-primary" style={{ marginTop: 16 }} disabled={busy || (mode === "match" ? !matchID : !date)} onClick={create}>{tx("Rejani tuzish")}</button>
-        </>
+          <div><button className="btn btn-primary" disabled={busy || !tplID || !tpl?.items || (mode === "match" ? !matchID : !date)} onClick={create}>{tx("Rejani tuzish")}</button></div>
+        </div>
       )}
     </div>
   );
 }
 
 /* ---------- M3 · task drawer ---------- */
-function TaskDrawer({ id, team, onClose, onChange }: { id: number; team: MTeam[]; onClose: () => void; onChange: () => void }) {
+function TaskDrawer({ id, team, teamIDs = [], onClose, onChange }: { id: number; team: MTeam[]; teamIDs?: number[]; onClose: () => void; onChange: () => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const pg = usePage();
+  const [edit, setEdit] = useState<TaskForm | null>(null);
+  const [editErr, setEditErr] = useState<Record<string, string>>({});
+  const [copyTo, setCopyTo] = useState<Set<number>>(new Set());
   const { data, error, reload } = useLoad(() => api.get<{ task: MTask; events: MEvent[]; team: MTeam | null }>(`/admin/media/tasks/${id}`), [id]);
   const [comment, setComment] = useState("");
   const [link, setLink] = useState("");
@@ -550,10 +609,43 @@ function TaskDrawer({ id, team, onClose, onChange }: { id: number; team: MTeam[]
             <span className="tag">{t.with_bloggers ? tx("Blogerlar bilan") : tx("Jamoa o‘zi")}</span>
             {t.sponsor && <SponsorTag s={t.sponsor} />}
           </div>
-          <div>
-            <div className="mr-over">{tx("Topshiriq (botda shu matn ketadi)")}</div>
-            <p style={{ margin: "6px 0 0" }}>{t.description || <span className="muted">{tx("Izoh yo‘q")}</span>}</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {t.custom ? <span className="mr-pill mr-custom-pill">★ {tx("Maxsus — faqat shu jamoaga")}</span>
+              : t.edited.length || t.locked ? <span className="tag"><I.edit size={12} /> {tx("Shablondan · o‘zgartirilgan")}</span>
+              : <span className="tag">{tx("Shablondan")}</span>}
+            {pg.edit && !edit && <button className="btn btn-ghost btn-sm" onClick={() => { setEditErr({}); setEdit({ title: t.title, short: t.short, description: t.description, stage: t.stage, with_bloggers: t.with_bloggers, sponsor: t.sponsor }); }}><I.edit size={14} /> {tx("Tahrirlash")}</button>}
           </div>
+          {edit ? (
+            <div className="card card-pad stack" style={{ gap: 12 }}>
+              <TaskFields f={edit} set={setEdit} err={editErr} />
+              {!t.custom && <div className="muted small">{tx("O‘zgartirilgan maydonlar shablon yangilanganda ustidan yozilmaydi.")}</div>}
+              <div className="row">
+                <button className="btn btn-ghost" onClick={() => setEdit(null)}>{tx("Bekor qilish")}</button>
+                <span className="grow" />
+                <button className="btn btn-primary" disabled={busy || !edit.title.trim()} onClick={async () => {
+                  setBusy(true);
+                  setEditErr({});
+                  try {
+                    await api.patch(`/admin/media/tasks/${t.id}`, edit);
+                    toast(tx("Topshiriq saqlandi"));
+                    setEdit(null);
+                    reload();
+                    onChange();
+                  } catch (e: any) {
+                    setEditErr(e?.fields || {});
+                    toast(errText(e), "error");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}>{tx("Saqlash")}</button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="mr-over">{tx("Topshiriq (botda shu matn ketadi)")}</div>
+              <p style={{ margin: "6px 0 0" }}>{t.description || <span className="muted">{tx("Izoh yo‘q")}</span>}</p>
+            </div>
+          )}
           {t.link ? (
             <div className="card card-pad mr-sub">
               <div className="row" style={{ gap: 10 }}>
@@ -593,7 +685,7 @@ function TaskDrawer({ id, team, onClose, onChange }: { id: number; team: MTeam[]
           <div className="card card-pad">
             <div className="row" style={{ gap: 10 }}>
               <I.calendar size={16} />
-              <span className="grow">{tx("Sana:")} <b>{short(t.due_date)}</b> {t.locked ? tx("(qo‘lda)") : tx("(shablon bo‘yicha)")}</span>
+              <span className="grow">{tx("Sana:")} <b>{short(t.due_date)}</b> {t.custom ? tx("(maxsus)") : t.locked ? tx("(qo‘lda)") : tx("(shablon bo‘yicha)")}</span>
               {pg.edit && t.status !== "done" && date === null && <button className="btn btn-ghost btn-sm" onClick={() => setDate(t.due_date)}>{tx("O‘zgartirish")}</button>}
             </div>
             {date !== null && (
@@ -604,8 +696,45 @@ function TaskDrawer({ id, team, onClose, onChange }: { id: number; team: MTeam[]
                 <button className="btn btn-sm btn-ghost" onClick={() => setDate(null)}>{tx("Bekor qilish")}</button>
               </div>
             )}
-            <div className="muted small" style={{ marginTop: 8 }}>{tx("Qo‘lda o‘zgartirilgan sana qulflanadi: final ko‘chsa ham bu topshiriq joyida qoladi.")}</div>
+            <div className="muted small" style={{ marginTop: 8 }}>{t.custom ? tx("Maxsus topshiriq final ko‘chsa, u bilan birga suriladi.") : tx("Qo‘lda o‘zgartirilgan sana qulflanadi: final ko‘chsa ham bu topshiriq joyida qoladi.")}</div>
           </div>
+          {pg.edit && teamIDs.length > 1 && (
+            <div className="card card-pad stack" style={{ gap: 10 }}>
+              <b>{tx("Boshqa jamoalarga nusxa")}</b>
+              <div className="row wrap" style={{ gap: 12 }}>
+                {teamIDs.filter((x) => x !== t.team_id).map((x) => {
+                  const tt = team.find((y) => y.id === x);
+                  return (
+                    <label key={x} className="check">
+                      <input type="checkbox" checked={copyTo.has(x)} onChange={() => setCopyTo((c) => { const n = new Set(c); n.has(x) ? n.delete(x) : n.add(x); return n; })} />
+                      <Crest team={tt || null} size={20} />{tt?.name}
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="muted small">{tx("Har biriga shu kunga maxsus topshiriq qo‘shiladi.")}</div>
+              <div><button className="btn btn-sm" disabled={busy || !copyTo.size} onClick={() => act(() => api.post(`/admin/media/tasks/${t.id}/copy`, { team_ids: [...copyTo], notify: true }).then(() => setCopyTo(new Set())), tx("Nusxa qo‘shildi"))}><I.copy size={14} /> {tx("Nusxa olish")}</button></div>
+            </div>
+          )}
+          {pg.edit && (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button className="btn btn-ghost btn-sm mr-danger" disabled={busy} onClick={async () => {
+                if (!(await confirm({ title: tx("Topshiriqni o‘chirish?"), text: t.custom ? tx("Maxsus topshiriq, havolasi va tarixi o‘chadi.") : tx("Shablon topshirig‘i shu jamoadan o‘chadi va shablon yangilanganda qaytib kelmaydi."), ok: tx("O‘chirish"), danger: true }))) return;
+                setBusy(true);
+                try {
+                  await api.del(`/admin/media/tasks/${t.id}`);
+                  toast(tx("Topshiriq o‘chirildi"));
+                  onChange();
+                  onClose();
+                } catch (e) {
+                  toast(errText(e), "error");
+                  setBusy(false);
+                }
+              }}><I.trash size={14} /> {tx("O‘chirish")}</button>
+              <span className="grow" />
+              {!t.custom && (t.edited.length > 0 || t.locked) && <button className="btn btn-sm" disabled={busy} onClick={() => act(() => api.post(`/admin/media/tasks/${t.id}/reset`), tx("Shablonga qaytarildi"))}>{tx("Shablonga qaytarish")}</button>}
+            </div>
+          )}
           <div>
             <div className="mr-over" style={{ marginBottom: 8 }}>{tx("Tarix")}</div>
             {!data.events.length ? <span className="muted small">{tx("Hali harakat yo‘q")}</span> : data.events.map((e) => (
@@ -615,6 +744,167 @@ function TaskDrawer({ id, team, onClose, onChange }: { id: number; team: MTeam[]
         </div>
       )}
     </Drawer>
+  );
+}
+
+/* ---------- task fields (T5, T7) ---------- */
+type TaskForm = { title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string };
+
+function TaskFields({ f, set, err }: { f: TaskForm; set: (f: TaskForm) => void; err: Record<string, string> }) {
+  const S = (p: Partial<TaskForm>) => set({ ...f, ...p });
+  return (
+    <>
+      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+        <div className="grow"><Field label={tx("Nomi")} error={err.title}><input className="input" value={f.title} onChange={(e) => S({ title: e.target.value })} placeholder={tx("Masalan: Intervyu — kapitan bilan")} /></Field></div>
+        <div style={{ width: 150 }}><Field label={tx("Qisqa nom (katakda)")} error={err.short}><input className="input" value={f.short} onChange={(e) => S({ short: e.target.value })} placeholder={tx("Intervyu")} /></Field></div>
+      </div>
+      <Field label={tx("Izoh (brief) — botda menejerga shu matn boradi")} error={err.description}>
+        <textarea className="textarea" rows={3} value={f.description} onChange={(e) => S({ description: e.target.value })} />
+      </Field>
+      <div className="row wrap" style={{ gap: 12, alignItems: "flex-start" }}>
+        <div style={{ width: 140 }}><Field label={tx("Bosqich")} error={err.stage}><select className="select" value={f.stage} onChange={(e) => S({ stage: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{tx("{0}-bosqich", n)}</option>)}</select></Field></div>
+        <Field label={tx("Kim bilan")}>
+          <div className="seg">
+            <button type="button" aria-pressed={f.with_bloggers} onClick={() => S({ with_bloggers: true })}>{tx("Blogerlar")}</button>
+            <button type="button" aria-pressed={!f.with_bloggers} onClick={() => S({ with_bloggers: false })}>{tx("Jamoa o‘zi")}</button>
+          </div>
+        </Field>
+        <div className="grow"><Field label={tx("Homiy")} error={err.sponsor}><input className="input" value={f.sponsor} onChange={(e) => S({ sponsor: e.target.value.toUpperCase() })} placeholder="—" /></Field></div>
+      </div>
+    </>
+  );
+}
+
+/* ---------- T5 · a task for one or several teams ---------- */
+function AddTaskModal({ plan, teams, team, date, bot, onClose, onDone }: { plan: PlanSum; teams: MTeam[]; team?: number; date?: string; bot: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [sel, setSel] = useState<Set<number>>(new Set(team ? [team] : plan.team_ids));
+  const [day, setDay] = useState(date || addDays(plan.final_date, -1));
+  const [f, setF] = useState<TaskForm>({ title: "", short: "", description: "", stage: 3, with_bloggers: false, sponsor: "" });
+  const [notify, setNotify] = useState(true);
+  const [err, setErr] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const all = plan.team_ids.every((x) => sel.has(x));
+  const toggle = (x: number) => setSel((c) => { const n = new Set(c); n.has(x) ? n.delete(x) : n.add(x); return n; });
+  const off = day ? diffDays(plan.final_date, day) : 0;
+  async function save() {
+    setBusy(true);
+    setErr({});
+    try {
+      await api.post(`/admin/media/plans/${plan.id}/tasks`, { ...f, due_date: day, team_ids: plan.team_ids.filter((x) => sel.has(x)), notify });
+      toast(tx("Topshiriq qo‘shildi: {0} ta jamoa", sel.size));
+      onDone();
+    } catch (e: any) {
+      setErr(e?.fields || {});
+      toast(errText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={tx("Topshiriq qo‘shish")} wide onClose={onClose} footer={<>
+      <button className="btn btn-ghost" onClick={onClose}>{tx("Bekor qilish")}</button>
+      <button className="btn btn-primary" onClick={save} disabled={busy || !sel.size || !f.title.trim() || !day}>{sel.size > 1 ? tx("{0} jamoaga qo‘shish", sel.size) : tx("Qo‘shish")}</button>
+    </>}>
+      <div className="stack" style={{ gap: 14 }}>
+        <p className="sec" style={{ margin: 0 }}>{tx("Shablondan tashqari — faqat tanlangan jamoalarga. Final ko‘chsa, topshiriq u bilan birga suriladi.")}</p>
+        <Field label={tx("Jamoalar")} error={err.team_ids}>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {plan.team_ids.map((x) => {
+              const t = teams.find((y) => y.id === x);
+              return (
+                <label key={x} className={`mr-team-chk${sel.has(x) ? " on" : ""}`}>
+                  <input type="checkbox" checked={sel.has(x)} onChange={() => toggle(x)} />
+                  <Crest team={t || null} size={22} />{t?.name}
+                </label>
+              );
+            })}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSel(all ? new Set() : new Set(plan.team_ids))}>{all ? tx("Hech biri") : tx("Hammasi")}</button>
+          </div>
+        </Field>
+        <Field label={tx("Sana")} error={err.due_date} hint={day ? `${dLabel(off)} · ${off === 0 ? tx("final kuni") : off < 0 ? tx("finaldan {0} kun oldin", -off) : tx("finaldan {0} kun keyin", off)}` : undefined}>
+          <input type="date" className="input" value={day} onChange={(e) => setDay(e.target.value)} style={{ maxWidth: 220 }} />
+        </Field>
+        <TaskFields f={f} set={setF} err={err} />
+        <label className="check"><input type="checkbox" checked={notify && bot} disabled={!bot} onChange={(e) => setNotify(e.target.checked)} />
+          {bot ? tx("Menejerlarga botda darhol xabar berish (keyin eslatmalar odatdagidek)") : tx("Media bot ulanmagan — xabar yuborilmaydi")}</label>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- T6 · another template for the group ---------- */
+type SwitchPreview = { added: number; removed: number; updated: number; kept: { done_review: number; custom: number; edited: number } };
+
+function SwitchModal({ plan, groupCode, bot, onClose, onDone }: { plan: PlanSum; groupCode: string; bot: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const tpls = useLoad(() => api.get<{ items: Template[] }>("/admin/media/templates"), []);
+  const [tplID, setTplID] = useState(0);
+  const [scope, setScope] = useState<"future" | "all">("future");
+  const [notify, setNotify] = useState(true);
+  const [pv, setPv] = useState<SwitchPreview | null>(null);
+  const [pvErr, setPvErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const list = (tpls.data?.items || []).filter((t) => t.id !== plan.template_id && t.items > 0);
+    if (!tplID && list.length) setTplID(list[0].id);
+  }, [tpls.data, tplID, plan.template_id]);
+  useEffect(() => {
+    if (!tplID) return;
+    let off = false;
+    setPv(null);
+    setPvErr("");
+    api.post<SwitchPreview>(`/admin/media/plans/${plan.id}/template`, { template_id: tplID, scope, dry_run: true })
+      .then((r) => !off && setPv(r)).catch((e) => !off && setPvErr(errText(e)));
+    return () => { off = true; };
+  }, [tplID, scope, plan.id]);
+  async function go() {
+    setBusy(true);
+    try {
+      await api.post(`/admin/media/plans/${plan.id}/template`, { template_id: tplID, scope, notify: notify && bot });
+      toast(tx("Shablon almashtirildi"));
+      onDone();
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const list = tpls.data?.items || [];
+  return (
+    <Modal title={tx("Shablonni almashtirish")} onClose={onClose} footer={<>
+      <button className="btn btn-ghost" onClick={onClose}>{tx("Bekor qilish")}</button>
+      <button className="btn btn-primary" onClick={go} disabled={busy || !pv || !tplID}>{tx("Shablonni almashtirish")}</button>
+    </>}>
+      <div className="stack" style={{ gap: 16 }}>
+        <span className="sec">{tx("Guruh {0} · hozir: {1}", groupCode, plan.template_name)}</span>
+        <Field label={tx("Yangi shablon")}>
+          <select className="select" value={tplID} onChange={(e) => setTplID(Number(e.target.value))}>
+            {!tplID && <option value={0}>—</option>}
+            {list.filter((t) => t.id !== plan.template_id).map((t) => <option key={t.id} value={t.id} disabled={!t.items}>{t.name} · {tx("{0} topshiriq · {1} kun", t.items, t.cycle_days)}</option>)}
+          </select>
+        </Field>
+        {tpls.data && list.filter((t) => t.id !== plan.template_id).length === 0 && <div className="alert info"><I.alert size={16} /><div>{tx("Boshqa shablon yo‘q — avval «Shablonlar» sahifasida yarating.")}</div></div>}
+        <div>
+          <div className="mr-over" style={{ marginBottom: 8 }}>{tx("Qaysi topshiriqlar o‘zgaradi")}</div>
+          <div className="seg">
+            <button aria-pressed={scope === "future"} onClick={() => setScope("future")}>{tx("Faqat kelgusi (bugundan keyin)")}</button>
+            <button aria-pressed={scope === "all"} onClick={() => setScope("all")}>{tx("Butun reja")}</button>
+          </div>
+        </div>
+        {pvErr && <div className="alert danger"><I.alert size={16} /><div>{pvErr}</div></div>}
+        {pv && (
+          <div className="mr-summary">
+            <span className="ok"><I.plus size={15} />{tx("{0} ta yangi topshiriq qo‘shiladi", pv.added)}</span>
+            <span className="bad"><I.trash size={15} />{tx("{0} ta topshiriq o‘chadi — bajarilmagan, eski shablondan", pv.removed)}</span>
+            <span><I.refresh size={15} />{tx("{0} ta topshiriqning sanasi yoki matni yangilanadi", pv.updated)}</span>
+            <span className="ok"><I.check size={15} />{tx("{0} ta bajarilgan yoki tekshiruvdagi joyida qoladi", pv.kept.done_review)}</span>
+            <span><I.lock size={15} />{tx("{0} ta maxsus (★) va {1} ta qo‘lda o‘zgartirilgan topshiriq saqlanadi", pv.kept.custom, pv.kept.edited)}</span>
+          </div>
+        )}
+        <label className="check"><input type="checkbox" checked={notify && bot} disabled={!bot} onChange={(e) => setNotify(e.target.checked)} />{tx("Menejerlarga botda yangi jadvalni yuborish")}</label>
+      </div>
+    </Modal>
   );
 }
 
@@ -807,24 +1097,140 @@ function OrderModal({ plan, teams, onClose, onDone }: { plan: PlanSum; teams: MT
   );
 }
 
-/* ---------- M4 · template ---------- */
+/* ---------- T1 · templates ---------- */
+function MediaTemplates() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const navigate = useNavigate();
+  const pg = usePage();
+  const { data, error, loading, reload } = useLoad(() => api.get<{ items: Template[] }>("/admin/media/templates"), []);
+  const [creating, setCreating] = useState<{ copy: number } | null>(null);
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (loading && !data) return <Loading />;
+  if (!data) return null;
+  async function del(t: Template) {
+    if (!(await confirm({ title: tx("«{0}» shablonini o‘chirish?", t.name), text: tx("Shablon va uning topshiriqlari o‘chadi. Rejalarga ta’sir qilmaydi — uni hech bir guruh ishlatmayapti."), ok: tx("O‘chirish"), danger: true }))) return;
+    try {
+      await api.del(`/admin/media/templates/${t.id}`);
+      toast(tx("Shablon o‘chirildi"));
+      reload();
+    } catch (e) {
+      toast(errText(e), "error");
+    }
+  }
+  return (
+    <>
+      <PageHead title={tx("Media reja shablonlari")} sub={tx("Har bir guruhga o‘z shabloni beriladi. Asosiy shablon yangi rejalar uchun tanlanadi.")}
+        pre={<Link to="/media" className="muted">← {tx("Media reja")}</Link>}
+        actions={pg.edit && <button className="btn btn-primary" onClick={() => setCreating({ copy: 0 })}><I.plus size={16} /> {tx("Yangi shablon")}</button>} />
+      <div className="card table-wrap">
+        <table className="table">
+          <thead><tr><th>{tx("Shablon")}</th><th>{tx("Topshiriqlar")}</th><th>{tx("Sikl")}</th><th>{tx("Guruhlar")}</th><th /></tr></thead>
+          <tbody>
+            {data.items.map((t) => (
+              <tr key={t.id} className="clickable" onClick={() => navigate(`/media/templates/${t.id}`)}>
+                <td><b>{t.name}</b>{t.is_default && <span className="tag navy" style={{ marginLeft: 8 }}>{tx("Asosiy")}</span>}{t.note && <div className="muted small">{t.note}</div>}</td>
+                <td className="nowrap">{t.items ? tx("{0} ta · har jamoaga", t.items) : <span className="mr-warn-text"><I.alert size={14} /> {tx("Topshiriq yo‘q")}</span>}</td>
+                <td className="nowrap">{tx("{0} kun", t.cycle_days)} <span className="muted small">D−{t.cycle_days - 1} … D</span></td>
+                <td>{t.groups.length ? <div className="row wrap" style={{ gap: 4 }}>{t.groups.map((g) => <span key={g} className="mr-gcode sm">{g}</span>)}</div> : <span className="muted small">{tx("Ishlatilmayapti")}</span>}</td>
+                <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
+                  {pg.edit && <button className="btn btn-ghost btn-sm" title={tx("Nusxa olish")} onClick={() => setCreating({ copy: t.id })}><I.copy size={15} /></button>}
+                  {pg.edit && !t.groups.length && !t.is_default && <button className="btn btn-ghost btn-sm" title={tx("O‘chirish")} onClick={() => del(t)}><I.trash size={15} /></button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="grid g3" style={{ marginTop: 24 }}>
+        <div className="mr-note"><I.calendar size={16} /><span>{tx("Shablon — topshiriqlar ro‘yxati va har jamoaning kuni (D — final kuni). Sikl uzunligini har shablonda o‘zingiz belgilaysiz.")}</span></div>
+        <div className="mr-note"><I.refresh size={16} /><span>{tx("Guruhga boshqa shablon — guruh rejasida «Almashtirish». Bajarilganlar va maxsus topshiriqlar qoladi.")}</span></div>
+        <div className="mr-note"><I.users size={16} /><span>{tx("Bitta jamoaga alohida topshiriq — guruh rejasida bo‘sh katakni yoki «+» ni bosing.")}</span></div>
+      </div>
+      {creating && <NewTemplateModal list={data.items} copy={creating.copy} onClose={() => setCreating(null)} onDone={(id) => navigate(`/media/templates/${id}`)} />}
+    </>
+  );
+}
+
+function NewTemplateModal({ list, copy, onClose, onDone }: { list: Template[]; copy: number; onClose: () => void; onDone: (id: number) => void }) {
+  const toast = useToast();
+  const src = list.find((t) => t.id === copy);
+  const [name, setName] = useState(src ? `${src.name} (${tx("nusxa")})` : "");
+  const [from, setFrom] = useState(copy || list.find((t) => t.is_default)?.id || 0);
+  const [cycle, setCycle] = useState(src?.cycle_days || 11);
+  const [err, setErr] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    setErr({});
+    try {
+      const t = await api.post<Template>("/admin/media/templates", { name, cycle_days: cycle, copy_from: from });
+      toast(tx("Shablon yaratildi"));
+      onDone(t.id);
+    } catch (e: any) {
+      setErr(e?.fields || {});
+      toast(errText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={tx("Yangi shablon")} onClose={onClose} footer={<>
+      <button className="btn btn-ghost" onClick={onClose}>{tx("Bekor qilish")}</button>
+      <button className="btn btn-primary" onClick={save} disabled={busy || !name.trim()}>{tx("Yaratish")}</button>
+    </>}>
+      <div className="stack">
+        <Field label={tx("Nomi")} error={err.name}><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={tx("Masalan: Pley-off — qisqa")} autoFocus /></Field>
+        <Field label={tx("Topshiriqlar")} hint={tx("Nusxa olinsa, topshiriqlarni keyin tahrirlaysiz")}>
+          <select className="select" value={from} onChange={(e) => { const id = Number(e.target.value); setFrom(id); const t = list.find((x) => x.id === id); if (t) setCycle(t.cycle_days); }}>
+            <option value={0}>{tx("Bo‘sh — topshiriqlarni o‘zim kiritaman")}</option>
+            {list.map((t) => <option key={t.id} value={t.id}>{tx("Nusxa: {0}", t.name)}</option>)}
+          </select>
+        </Field>
+        <Field label={tx("Sikl uzunligi")} error={err.cycle_days} hint={`D−${cycle - 1} … D`}><CycleInput value={cycle} onChange={setCycle} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function CycleInput({ value, onChange, disabled }: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
+  const set = (v: number) => onChange(Math.max(1, Math.min(60, v || 1)));
+  return (
+    <div className="mr-cycle">
+      <input className="input" type="number" min={1} max={60} value={value} disabled={disabled} onChange={(e) => set(Number(e.target.value))} />
+      <span className="muted">{tx("kun")}</span>
+      <button type="button" className="btn btn-sm" disabled={disabled || value <= 1} onClick={() => set(value - 1)}>−</button>
+      <button type="button" className="btn btn-sm" disabled={disabled || value >= 60} onClick={() => set(value + 1)}>+</button>
+    </div>
+  );
+}
+
+/* ---------- T2 · one template ---------- */
+type TplMeta = { name: string; note: string; cycle_days: number; is_default: boolean };
+
 function MediaTemplate() {
+  const { id } = useParams();
+  const tid = Number(id);
   const toast = useToast();
   const pg = usePage();
-  const { data, error, loading, reload } = useLoad(() => api.get<{ items: Item[]; settings: Settings }>("/admin/media/template"), []);
+  const { data, error, loading, reload } = useLoad(() => api.get<{ template: Template; items: Item[]; settings: Settings }>(`/admin/media/templates/${tid}`), [tid]);
+  const [meta, setMeta] = useState<TplMeta | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [st, setSt] = useState<Settings | null>(null);
   const [apply, setApply] = useState<"new" | "unstarted" | "running">("unstarted");
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (data) {
-      setItems(data.items);
-      setSt(data.settings);
-    }
-  }, [data]);
+  const reset = () => {
+    if (!data) return;
+    setItems(data.items);
+    setSt(data.settings);
+    setMeta({ name: data.template.name, note: data.template.note, cycle_days: data.template.cycle_days, is_default: data.template.is_default });
+  };
+  useEffect(reset, [data]);
   if (error) return <ErrorBox error={error} retry={reload} />;
-  if ((loading && !data) || !st) return <Loading />;
+  if ((loading && !data) || !st || !meta || !data) return <Loading />;
+  const first = -(meta.cycle_days - 1);
+  const outside = (v: number) => v < first || v > 0;
   const ro = !pg.edit;
   const cols = Math.max(3, ...items.map((i) => i.offsets.length));
   const upd = (i: number, patch: Partial<Item>) => setItems((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -836,12 +1242,12 @@ function MediaTemplate() {
     offs[k] = Number(v.replace("−", "-")) || 0;
     upd(i, { offsets: offs });
   };
-  const add = () => setItems((l) => [...l, { id: 0, ord: l.length + 1, title: "", short: "", description: "", stage: l[l.length - 1]?.stage || 1, with_bloggers: false, sponsor: "", rival: 0, offsets: [-1, 0, 1].slice(0, cols).map(() => 0) }]);
+  const add = () => setItems((l) => [...l, { id: 0, ord: l.length + 1, title: "", short: "", description: "", stage: l[l.length - 1]?.stage || 1, with_bloggers: false, sponsor: "", rival: 0, offsets: Array.from({ length: cols }, () => 0) }]);
   async function save() {
     setBusy(true);
     setErrs({});
     try {
-      await api.put("/admin/media/template", { items, settings: st, apply });
+      await api.put(`/admin/media/templates/${tid}`, { ...meta, items, settings: st, apply });
       toast(tx("Shablon saqlandi"));
       reload();
     } catch (e: any) {
@@ -854,18 +1260,33 @@ function MediaTemplate() {
   // preview: which day each team is busy
   const preview = (() => {
     const all = items.flatMap((it) => it.offsets.slice(0, cols));
-    const min = Math.min(-10, ...all), max = Math.max(0, ...all);
+    const min = Math.min(first, ...all), max = Math.max(0, ...all);
     return { days: Array.from({ length: max - min + 1 }, (_, i) => min + i) };
   })();
   const S = (k: keyof Settings, v: string | boolean) => setSt({ ...st, [k]: v });
   return (
     <>
-      <PageHead title={tx("Media reja shabloni")} sub={tx("Har bir guruhga shu topshiriqlar qo‘llanadi. Kunlar final o‘yindan hisoblanadi: D — final kuni, D−10 — 10 kun oldin")}
-        pre={<Link to="/media" className="muted">← {tx("Media reja")}</Link>}
+      <PageHead title={tx("Shablon: {0}", data.template.name)} sub={tx("Topshiriqlar, kunlar va eslatmalar. Kunlar final o‘yindan hisoblanadi: D — final kuni, D−3 — 3 kun oldin")}
+        pre={<Link to="/media/templates" className="muted">← {tx("Shablonlar")}</Link>}
         actions={!ro && <>
-          <button className="btn" onClick={() => { if (data) { setItems(data.items); setSt(data.settings); } }}>{tx("Bekor qilish")}</button>
+          <button className="btn" onClick={reset}>{tx("Bekor qilish")}</button>
           <button className="btn btn-primary" onClick={save} disabled={busy}>{tx("Saqlash")}</button>
         </>} />
+      <div className="card card-pad mr-tpl-meta">
+        <div style={{ flex: "1 1 220px" }}><Field label={tx("Nomi")} error={errs.name}><input className="input" value={meta.name} disabled={ro} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></Field></div>
+        <div style={{ flex: "2 1 300px" }}><Field label={tx("Izoh")} error={errs.note}><input className="input" value={meta.note} disabled={ro} onChange={(e) => setMeta({ ...meta, note: e.target.value })} placeholder={tx("Qaysi guruhlar uchun, nima bilan farq qiladi")} /></Field></div>
+        <div><Field label={tx("Sikl uzunligi")} error={errs.cycle_days} hint={tx("D−{0} … D · final kuni = D", meta.cycle_days - 1)}><CycleInput value={meta.cycle_days} disabled={ro} onChange={(v) => setMeta({ ...meta, cycle_days: v })} /></Field></div>
+        <label className="mr-set" style={{ paddingTop: 22 }}>
+          <label className="mr-switch"><input type="checkbox" checked={meta.is_default} disabled={ro || data.template.is_default} onChange={(e) => setMeta({ ...meta, is_default: e.target.checked })} /><span /></label>
+          <span><b>{tx("Asosiy shablon")}</b><small>{tx("Yangi rejalar shundan tuziladi")}</small></span>
+        </label>
+      </div>
+      <div className="card card-pad row wrap" style={{ gap: 8, marginTop: 12, marginBottom: 16 }}>
+        <span className="sec">{tx("Ishlatayotgan guruhlar:")}</span>
+        {data.template.groups.length ? data.template.groups.map((g) => <span key={g} className="mr-gcode sm">{g}</span>) : <span className="muted">{tx("hali yo‘q")}</span>}
+        <span className="grow" />
+        <span className="muted small">{tx("Guruhga boshqa shablon — guruh rejasida «Almashtirish»")}</span>
+      </div>
       {errs.items && <div className="alert danger" style={{ marginBottom: 16 }}><I.alert size={16} /><div>{errs.items}</div></div>}
       <div className="card table-wrap">
         <table className="table mr-tpl">
@@ -900,9 +1321,9 @@ function MediaTemplate() {
                     const v = it.offsets[k] ?? it.offsets[it.offsets.length - 1] ?? 0;
                     return (
                       <td key={k} className="center">
-                        <div className={`mr-off-in${v === 0 ? " final" : ""}`}>
+                        <div className={`mr-off-in${v === 0 ? " final" : ""}${outside(v) ? " bad" : ""}`} title={outside(v) ? tx("Sikldan tashqarida") : undefined}>
                           <span>D</span>
-                          <input className="input input-sm" type="number" min={-60} max={30} value={v} disabled={ro} onChange={(ev) => setOff(i, k, ev.target.value)} />
+                          <input className="input input-sm" type="number" min={first} max={0} value={v} disabled={ro} onChange={(ev) => setOff(i, k, ev.target.value)} />
                         </div>
                       </td>
                     );
@@ -917,10 +1338,10 @@ function MediaTemplate() {
       </div>
 
       <div className="card card-pad" style={{ marginTop: 24 }}>
-        <h3 className="mr-h3">{tx("Ko‘rinish: jamoalar qaysi kuni band")}</h3>
+        <h3 className="mr-h3">{tx("Ko‘rinish: {0} kunlik sikl — jamoalar qaysi kuni band", meta.cycle_days)}</h3>
         <div className="mr-pv" style={{ gridTemplateColumns: `80px repeat(${preview.days.length}, minmax(40px, 1fr))` }}>
           <span />
-          {preview.days.map((d) => <span key={d} className={`mr-pv-h${d === 0 ? " final" : ""}`}>{dLabel(d)}</span>)}
+          {preview.days.map((d) => <span key={d} className={`mr-pv-h${d === 0 ? " final" : ""}${outside(d) ? " bad" : ""}`}>{dLabel(d)}</span>)}
           {Array.from({ length: cols }, (_, k) => [
             <span key={`l${k}`} className="small sec b">{tx("{0}-jamoa", k + 1)}</span>,
             ...preview.days.map((d) => {
@@ -929,12 +1350,13 @@ function MediaTemplate() {
             }),
           ])}
         </div>
-        <div className="muted small" style={{ marginTop: 8 }}>{tx("2- va 3-jamoa jadvali 1 va 2 kunga suriladi — Google Sheets jadvalidagidek. Final kuni (D) uchala jamoa bir vaqtda TV-chaqiruv qiladi.")}</div>
+        <div className="muted small" style={{ marginTop: 8 }}>{tx("Sikl uzunligini o‘zgartirsangiz, kunlar ustunlari shunga moslashadi; sikldan tashqaridagi kunlar qizil bilan belgilanadi va saqlab bo‘lmaydi.")}</div>
       </div>
 
       <div className="grid g2" style={{ marginTop: 24, alignItems: "start" }}>
         <div className="card card-pad stack" style={{ gap: 14 }}>
           <h3 className="mr-h3">{tx("Eslatmalar va nazorat")}</h3>
+          <span className="muted small" style={{ marginTop: -8 }}>{tx("Barcha shablonlar uchun umumiy")}</span>
           <SetRow on={st.evening_on} time={st.evening_time} ro={ro} title={tx("Kechki eslatma")} sub={tx("Topshiriqdan oldingi kun")} onOn={(v) => S("evening_on", v)} onTime={(v) => S("evening_time", v)} err={errs["settings.evening_time"]} />
           <SetRow on={st.morning_on} time={st.morning_time} ro={ro} title={tx("Ertalabki eslatma")} sub={tx("Topshiriq kuni")} onOn={(v) => S("morning_on", v)} onTime={(v) => S("morning_time", v)} err={errs["settings.morning_time"]} />
           <SetRow time={st.deadline_time} ro={ro} title={tx("Muddat")} sub={tx("Topshiriq kunining shu vaqtigacha")} onTime={(v) => S("deadline_time", v)} err={errs["settings.deadline_time"]} />
@@ -946,7 +1368,7 @@ function MediaTemplate() {
         </div>
         {!ro && (
           <div className="card card-pad stack" style={{ gap: 14 }}>
-            <h3 className="mr-h3">{tx("O‘zgarishlarni qayerga qo‘llash")}</h3>
+            <h3 className="mr-h3">{tx("O‘zgarishni shu shablondagi guruhlarga qo‘llash")}</h3>
             {([
               ["new", tx("Faqat yangi rejalar"), tx("Final o‘yini hali tanlanmagan guruhlar")],
               ["unstarted", tx("Boshlanmagan rejalar ham"), tx("Hali birorta topshiriq kuni kelmagan guruhlar — to‘liq qayta tuziladi")],

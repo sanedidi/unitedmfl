@@ -143,9 +143,10 @@ type Item struct {
 	Offsets      []int  `json:"offsets"`
 }
 
-func LoadTemplate(ctx context.Context, q Q) ([]Item, error) {
+// LoadTemplate returns the tasks of a template in order.
+func LoadTemplate(ctx context.Context, q Q, templateID int64) ([]Item, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, ord, title, short, description, stage, with_bloggers, sponsor, rival, array_to_json(offsets)
-		FROM media_template_items ORDER BY ord, id`)
+		FROM media_template_items WHERE template_id = $1 ORDER BY ord, id`, templateID)
 	if err != nil {
 		return nil, err
 	}
@@ -171,18 +172,18 @@ func intArray(v []int) string {
 	return "{" + strings.Join(parts, ",") + "}"
 }
 
-// SaveTemplate makes items the whole template: known ids are updated, new ones
-// inserted, missing ones deleted. Items get their order from the slice. It
-// returns the saved items with ids.
-func SaveTemplate(ctx context.Context, q Q, items []Item) ([]Item, error) {
+// SaveTemplate makes items the whole task list of a template: known ids are
+// updated, new ones inserted, missing ones deleted. Items get their order from
+// the slice. It returns the saved items with ids.
+func SaveTemplate(ctx context.Context, q Q, templateID int64, items []Item) ([]Item, error) {
 	keep := []int64{}
 	for i := range items {
 		it := &items[i]
 		it.Ord = i + 1
 		if it.ID > 0 {
 			res, err := q.ExecContext(ctx, `UPDATE media_template_items SET ord=$2, title=$3, short=$4, description=$5, stage=$6,
-				with_bloggers=$7, sponsor=$8, rival=$9, offsets=$10::int[], updated_at=now() WHERE id=$1`,
-				it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets))
+				with_bloggers=$7, sponsor=$8, rival=$9, offsets=$10::int[], updated_at=now() WHERE id=$1 AND template_id=$11`,
+				it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets), templateID)
 			if err != nil {
 				return nil, err
 			}
@@ -191,14 +192,14 @@ func SaveTemplate(ctx context.Context, q Q, items []Item) ([]Item, error) {
 				continue
 			}
 		}
-		if err := q.QueryRowContext(ctx, `INSERT INTO media_template_items (ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int[]) RETURNING id`,
-			it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets)).Scan(&it.ID); err != nil {
+		if err := q.QueryRowContext(ctx, `INSERT INTO media_template_items (template_id, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::int[]) RETURNING id`,
+			templateID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets)).Scan(&it.ID); err != nil {
 			return nil, err
 		}
 		keep = append(keep, it.ID)
 	}
-	if _, err := q.ExecContext(ctx, `DELETE FROM media_template_items WHERE NOT (id = ANY($1::bigint[]))`, int64Array(keep)); err != nil {
+	if _, err := q.ExecContext(ctx, `DELETE FROM media_template_items WHERE template_id = $1 AND NOT (id = ANY($2::bigint[]))`, templateID, int64Array(keep)); err != nil {
 		return nil, err
 	}
 	return items, nil
@@ -347,6 +348,8 @@ type Task struct {
 	Comment      string     `json:"comment"`
 	Note         string     `json:"note"`
 	FinalDate    string     `json:"final_date"`
+	Custom       bool       `json:"custom"` // added to this team by hand
+	Edited       []string   `json:"edited"` // template fields changed by hand
 	// computed
 	State string `json:"state"` // done, review, returned, overdue, today, upcoming
 	Label string `json:"label"` // «Javob → Benom»

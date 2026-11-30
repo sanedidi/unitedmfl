@@ -19,6 +19,9 @@ type Plan struct {
 	FinalMatchID   *int64  `json:"final_match_id"`
 	FinalDate      string  `json:"final_date"`
 	TeamIDs        []int64 `json:"team_ids"`
+	TemplateID     int64   `json:"template_id"`
+	TemplateName   string  `json:"template_name"`
+	CycleDays      int     `json:"cycle_days"`
 	PendingIgnored string  `json:"-"`
 	PendingNotif   string  `json:"-"`
 	// the date of the linked final match when it differs from final_date and the
@@ -29,12 +32,15 @@ type Plan struct {
 
 const planCols = `p.id, p.group_id, p.final_match_id, to_char(p.final_date,'YYYY-MM-DD'), array_to_json(p.team_ids),
 	coalesce(to_char(p.pending_ignored,'YYYY-MM-DD'),''), coalesce(to_char(p.pending_notified,'YYYY-MM-DD'),''),
-	coalesce(to_char(m.kickoff_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD'),'')`
+	coalesce(to_char(m.kickoff_at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD'),''), p.template_id, tp.name, tp.cycle_days`
+
+const planFrom = ` FROM media_plans p LEFT JOIN matches m ON m.id = p.final_match_id JOIN media_templates tp ON tp.id = p.template_id`
 
 func scanPlan(sc interface{ Scan(...any) error }) (*Plan, error) {
 	var p Plan
 	var ids []byte
-	if err := sc.Scan(&p.ID, &p.GroupID, &p.FinalMatchID, &p.FinalDate, &ids, &p.PendingIgnored, &p.PendingNotif, &p.MatchDate); err != nil {
+	if err := sc.Scan(&p.ID, &p.GroupID, &p.FinalMatchID, &p.FinalDate, &ids, &p.PendingIgnored, &p.PendingNotif, &p.MatchDate,
+		&p.TemplateID, &p.TemplateName, &p.CycleDays); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(ids, &p.TeamIDs)
@@ -46,7 +52,7 @@ func scanPlan(sc interface{ Scan(...any) error }) (*Plan, error) {
 
 // LoadPlan returns the plan by id, or nil.
 func LoadPlan(ctx context.Context, q Q, id int64) (*Plan, error) {
-	p, err := scanPlan(q.QueryRowContext(ctx, `SELECT `+planCols+` FROM media_plans p LEFT JOIN matches m ON m.id = p.final_match_id WHERE p.id = $1`, id))
+	p, err := scanPlan(q.QueryRowContext(ctx, `SELECT `+planCols+planFrom+` WHERE p.id = $1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -55,7 +61,7 @@ func LoadPlan(ctx context.Context, q Q, id int64) (*Plan, error) {
 
 // PlanForGroup returns the group's plan, or nil.
 func PlanForGroup(ctx context.Context, q Q, groupID int64) (*Plan, error) {
-	p, err := scanPlan(q.QueryRowContext(ctx, `SELECT `+planCols+` FROM media_plans p LEFT JOIN matches m ON m.id = p.final_match_id WHERE p.group_id = $1`, groupID))
+	p, err := scanPlan(q.QueryRowContext(ctx, `SELECT `+planCols+planFrom+` WHERE p.group_id = $1`, groupID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -64,7 +70,7 @@ func PlanForGroup(ctx context.Context, q Q, groupID int64) (*Plan, error) {
 
 // Plans returns every plan.
 func Plans(ctx context.Context, q Q) ([]*Plan, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+planCols+` FROM media_plans p LEFT JOIN matches m ON m.id = p.final_match_id ORDER BY p.final_date, p.id`)
+	rows, err := q.QueryContext(ctx, `SELECT `+planCols+planFrom+` ORDER BY p.final_date, p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -108,10 +114,10 @@ func MatchDay(ctx context.Context, q Q, matchID int64) (string, error) {
 	return d.String, err
 }
 
-// CreatePlan makes the group's plan from the template. Tasks whose day has
-// already passed are created too (the admin sees the whole plan), but the bot
-// never reminds about them: see the scheduler.
-func CreatePlan(ctx context.Context, q Q, groupID int64, matchID *int64, finalDate, actor string, now time.Time) (int64, error) {
+// CreatePlan makes the group's plan from a template (0 = the default one).
+// Tasks whose day has already passed are created too (the admin sees the whole
+// plan), but the bot never reminds about them: see the scheduler.
+func CreatePlan(ctx context.Context, q Q, groupID, templateID int64, matchID *int64, finalDate, actor string, now time.Time) (int64, error) {
 	teams, err := GroupTeams(ctx, q, groupID)
 	if err != nil {
 		return 0, err
@@ -119,64 +125,132 @@ func CreatePlan(ctx context.Context, q Q, groupID int64, matchID *int64, finalDa
 	if len(teams) == 0 {
 		return 0, ErrNoTeams
 	}
-	var id int64
-	if err := q.QueryRowContext(ctx, `INSERT INTO media_plans (group_id, final_match_id, final_date, team_ids) VALUES ($1, $2, $3::date, $4::bigint[]) RETURNING id`,
-		groupID, matchID, finalDate, int64Array(teams)).Scan(&id); err != nil {
-		return 0, err
+	if templateID == 0 {
+		if templateID, err = DefaultTemplateID(ctx, q); err != nil {
+			return 0, err
+		}
 	}
-	items, err := LoadTemplate(ctx, q)
+	tpl, err := GetTemplate(ctx, q, templateID)
 	if err != nil {
 		return 0, err
 	}
-	if err := Sync(ctx, q, id, items, false, now); err != nil {
+	items, err := LoadTemplate(ctx, q, templateID)
+	if err != nil {
 		return 0, err
 	}
-	Event(ctx, q, id, nil, "plan", actor, "Reja shablondan yaratildi (final "+ShortDay(finalDate)+")")
+	if len(items) == 0 {
+		return 0, ErrNoItems
+	}
+	var id int64
+	if err := q.QueryRowContext(ctx, `INSERT INTO media_plans (group_id, template_id, final_match_id, final_date, team_ids) VALUES ($1, $2, $3, $4::date, $5::bigint[]) RETURNING id`,
+		groupID, templateID, matchID, finalDate, int64Array(teams)).Scan(&id); err != nil {
+		return 0, err
+	}
+	if _, err := Sync(ctx, q, id, items, false, now); err != nil {
+		return 0, err
+	}
+	Event(ctx, q, id, nil, "plan", actor, "Reja «"+tpl.Name+"» shablonidan yaratildi (final "+ShortDay(finalDate)+")")
 	return id, nil
 }
 
 type existing struct {
-	id     int64
-	status string
-	locked bool
-	due    string
-	link   string
+	id           int64
+	team, item   int64
+	status       string
+	locked       bool
+	custom       bool
+	edited       map[string]bool
+	due          string
+	link         string
+	ord, stage   int
+	title, short string
+	descr, spons string
+	bloggers     bool
+	target       int64
+	offset       int
 }
 
-// Sync brings a plan's tasks in line with the template and the plan's teams.
-// Done, sent and hand-dated tasks are never touched. futureOnly keeps
-// everything due today or earlier as it is (a running plan).
-func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool, now time.Time) error {
+// SyncStats is what a sync did (or would do, in a rolled back transaction).
+type SyncStats struct {
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+	Updated int `json:"updated"`
+}
+
+// editable are the fields of a template task the admin may change by hand.
+var editable = []string{"title", "short", "description", "stage", "with_bloggers", "sponsor"}
+
+func pick[T any](e existing, field string, mine, tpl T) T {
+	if e.edited[field] {
+		return mine
+	}
+	return tpl
+}
+
+// Sync brings a plan's tasks in line with the template items and the plan's
+// teams. Done, sent and hand-dated tasks keep their dates, fields edited by
+// hand keep their values, custom tasks and deleted template tasks of a team
+// (media_task_skips) are left alone. futureOnly keeps everything due today or
+// earlier as it is (a running plan).
+func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool, now time.Time) (SyncStats, error) {
+	var st SyncStats
 	p, err := LoadPlan(ctx, q, planID)
 	if err != nil || p == nil {
-		return err
+		return st, err
 	}
 	today := Today(now)
-	rows, err := q.QueryContext(ctx, `SELECT id, team_id, coalesce(item_id, 0), status, locked, to_char(due_date,'YYYY-MM-DD'), link FROM media_tasks WHERE plan_id = $1`, planID)
+	rows, err := q.QueryContext(ctx, `SELECT id, team_id, coalesce(item_id, 0), status, locked, custom, edited, to_char(due_date,'YYYY-MM-DD'), link,
+		ord, stage, title, short, description, sponsor, with_bloggers, coalesce(target_team_id, 0), day_offset
+		FROM media_tasks WHERE plan_id = $1`, planID)
 	if err != nil {
-		return err
+		return st, err
 	}
 	have := map[[2]int64]existing{}
 	var all []existing
 	for rows.Next() {
 		var e existing
-		var team, item int64
-		if err := rows.Scan(&e.id, &team, &item, &e.status, &e.locked, &e.due, &e.link); err != nil {
+		var edited pqStrings
+		if err := rows.Scan(&e.id, &e.team, &e.item, &e.status, &e.locked, &e.custom, &edited, &e.due, &e.link,
+			&e.ord, &e.stage, &e.title, &e.short, &e.descr, &e.spons, &e.bloggers, &e.target, &e.offset); err != nil {
 			rows.Close()
-			return err
+			return st, err
 		}
-		have[[2]int64{team, item}] = e
+		e.edited = map[string]bool{}
+		for _, f := range edited {
+			e.edited[f] = true
+		}
+		if !e.custom {
+			have[[2]int64{e.team, e.item}] = e
+		}
 		all = append(all, e)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return st, err
 	}
+	skipped := map[[2]int64]bool{}
+	srows, err := q.QueryContext(ctx, `SELECT team_id, item_id FROM media_task_skips WHERE plan_id = $1`, planID)
+	if err != nil {
+		return st, err
+	}
+	for srows.Next() {
+		var k [2]int64
+		if err := srows.Scan(&k[0], &k[1]); err != nil {
+			srows.Close()
+			return st, err
+		}
+		skipped[k] = true
+	}
+	srows.Close()
 
 	keep := map[int64]bool{}
 	for pos, team := range p.TeamIDs {
 		rivals := Rivals(p.TeamIDs, pos)
 		for _, it := range items {
+			key := [2]int64{team, it.ID}
+			if skipped[key] {
+				continue
+			}
 			var target *int64
 			if it.Rival > 0 {
 				if it.Rival > len(rivals) {
@@ -187,22 +261,37 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 			}
 			off := OffsetFor(it.Offsets, pos)
 			due := AddDays(p.FinalDate, off)
-			e, ok := have[[2]int64{team, it.ID}]
+			e, ok := have[key]
 			if ok {
 				keep[e.id] = true
-				if e.status == "review" || e.status == "done" || e.locked {
+				if e.status == "review" || e.status == "done" {
 					continue
 				}
 				if futureOnly && (e.due <= today || due <= today) {
+					continue
+				}
+				if e.locked {
+					due = e.due // dated by hand: the date stays, the texts follow
+				}
+				title, short := pick(e, "title", e.title, it.Title), pick(e, "short", e.short, it.Short)
+				descr, stage := pick(e, "description", e.descr, it.Description), pick(e, "stage", e.stage, it.Stage)
+				bloggers, sponsor := pick(e, "with_bloggers", e.bloggers, it.WithBloggers), pick(e, "sponsor", e.spons, it.Sponsor)
+				var tgt int64
+				if target != nil {
+					tgt = *target
+				}
+				if e.ord == it.Ord && e.title == title && e.short == short && e.descr == descr && e.stage == stage && e.bloggers == bloggers &&
+					e.spons == sponsor && e.target == tgt && e.offset == off && e.due == due {
 					continue
 				}
 				if _, err := q.ExecContext(ctx, `UPDATE media_tasks SET ord=$2, title=$3, short=$4, description=$5, stage=$6, with_bloggers=$7,
 					sponsor=$8, target_team_id=$9, day_offset=$10, due_date=$11::date,
 					evening_sent_at = CASE WHEN due_date = $11::date THEN evening_sent_at END,
 					morning_sent_at = CASE WHEN due_date = $11::date THEN morning_sent_at END, updated_at=now() WHERE id=$1`,
-					e.id, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, target, off, due); err != nil {
-					return err
+					e.id, it.Ord, title, short, descr, stage, bloggers, sponsor, target, off, due); err != nil {
+					return st, err
 				}
+				st.Updated++
 				continue
 			}
 			if futureOnly && due <= today {
@@ -212,24 +301,27 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 			if err := q.QueryRowContext(ctx, `INSERT INTO media_tasks (plan_id, team_id, item_id, ord, title, short, description, stage, with_bloggers,
 				sponsor, target_team_id, day_offset, due_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date) RETURNING id`,
 				planID, team, it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, target, off, due).Scan(&id); err != nil {
-				return err
+				return st, err
 			}
 			keep[id] = true
+			st.Added++
 		}
 	}
-	// tasks of removed template items or teams that have not been started
+	// tasks of removed template items or teams that have not been started;
+	// custom tasks and tasks changed by hand stay
 	for _, e := range all {
-		if keep[e.id] || e.status != "todo" || e.link != "" || e.locked {
+		if keep[e.id] || e.custom || len(e.edited) > 0 || e.status != "todo" || e.link != "" || e.locked {
 			continue
 		}
 		if futureOnly && e.due <= today {
 			continue
 		}
 		if _, err := q.ExecContext(ctx, `DELETE FROM media_tasks WHERE id = $1`, e.id); err != nil {
-			return err
+			return st, err
 		}
+		st.Removed++
 	}
-	return nil
+	return st, nil
 }
 
 // SetTeams changes the order (and membership) of the plan's teams and re-syncs.
@@ -240,15 +332,61 @@ func SetTeams(ctx context.Context, q Q, planID int64, teams []int64, actor strin
 	if _, err := q.ExecContext(ctx, `UPDATE media_plans SET team_ids=$2::bigint[], updated_at=now() WHERE id=$1`, planID, int64Array(teams)); err != nil {
 		return err
 	}
-	items, err := LoadTemplate(ctx, q)
+	p, err := LoadPlan(ctx, q, planID)
+	if err != nil || p == nil {
+		return err
+	}
+	items, err := LoadTemplate(ctx, q, p.TemplateID)
 	if err != nil {
 		return err
 	}
-	if err := Sync(ctx, q, planID, items, true, now); err != nil {
+	if _, err := Sync(ctx, q, planID, items, true, now); err != nil {
 		return err
 	}
 	Event(ctx, q, planID, nil, "plan", actor, "Jamoalar tartibi o‘zgardi — kelgusi topshiriqlar qayta hisoblandi")
 	return nil
+}
+
+// SwitchKept is what stays when a plan gets another template.
+type SwitchKept struct {
+	DoneReview int `json:"done_review"` // done or sent for review
+	Custom     int `json:"custom"`
+	Edited     int `json:"edited"` // template tasks changed or dated by hand
+}
+
+// SwitchKeptCounts counts what a template switch leaves as it is.
+func SwitchKeptCounts(ctx context.Context, q Q, planID int64) (SwitchKept, error) {
+	var k SwitchKept
+	err := q.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('done','review')),
+		count(*) FILTER (WHERE custom AND status NOT IN ('done','review')),
+		count(*) FILTER (WHERE NOT custom AND status NOT IN ('done','review') AND (locked OR cardinality(edited) > 0))
+		FROM media_tasks WHERE plan_id = $1`, planID).Scan(&k.DoneReview, &k.Custom, &k.Edited)
+	return k, err
+}
+
+// SwitchTemplate gives the plan another template and syncs it: futureOnly
+// leaves everything due today or earlier.
+func SwitchTemplate(ctx context.Context, q Q, planID, templateID int64, futureOnly bool, actor string, now time.Time) (SyncStats, error) {
+	tpl, err := GetTemplate(ctx, q, templateID)
+	if err != nil {
+		return SyncStats{}, err
+	}
+	items, err := LoadTemplate(ctx, q, templateID)
+	if err != nil {
+		return SyncStats{}, err
+	}
+	if len(items) == 0 {
+		return SyncStats{}, ErrNoItems
+	}
+	if _, err := q.ExecContext(ctx, `UPDATE media_plans SET template_id=$2, updated_at=now() WHERE id=$1`, planID, templateID); err != nil {
+		return SyncStats{}, err
+	}
+	st, err := Sync(ctx, q, planID, items, futureOnly, now)
+	if err != nil {
+		return st, err
+	}
+	Event(ctx, q, planID, nil, "plan", actor, fmt.Sprintf("Shablon «%s» ga almashtirildi: +%d, −%d, %d ta yangilandi", tpl.Name, st.Added, st.Removed, st.Updated))
+	return st, nil
 }
 
 // Movable are the tasks that follow the final when it moves: not sent, not
@@ -344,7 +482,8 @@ func Keep(ctx context.Context, q Q, p *Plan, actor string) error {
 
 const taskCols = `t.id, t.plan_id, p.group_id, g.code, t.team_id, tm.name, t.item_id, t.ord, t.title, t.short, t.description, t.stage,
 	t.with_bloggers, t.sponsor, t.target_team_id, coalesce(tt.name,''), t.day_offset, to_char(t.due_date,'YYYY-MM-DD'), t.locked, t.status,
-	t.link, t.checks, t.submitted_at, t.submitted_by, t.reviewed_at, coalesce(u.name,''), t.comment, t.note, to_char(p.final_date,'YYYY-MM-DD')`
+	t.link, t.checks, t.submitted_at, t.submitted_by, t.reviewed_at, coalesce(u.name,''), t.comment, t.note, to_char(p.final_date,'YYYY-MM-DD'),
+	t.custom, t.edited`
 
 const taskFrom = ` FROM media_tasks t JOIN media_plans p ON p.id = t.plan_id JOIN team_groups g ON g.id = p.group_id
 	JOIN teams tm ON tm.id = t.team_id LEFT JOIN teams tt ON tt.id = t.target_team_id LEFT JOIN users u ON u.id = t.reviewed_by`
@@ -363,10 +502,14 @@ func Tasks(ctx context.Context, q Q, where string, now time.Time, args ...any) (
 		var checks []byte
 		if err := rows.Scan(&t.ID, &t.PlanID, &t.GroupID, &t.GroupCode, &t.TeamID, &t.TeamName, &t.ItemID, &t.Ord, &t.Title, &t.Short, &t.Description,
 			&t.Stage, &t.WithBloggers, &t.Sponsor, &t.TargetID, &t.TargetName, &t.DayOffset, &t.DueDate, &t.Locked, &t.Status,
-			&t.Link, &checks, &t.SubmittedAt, &t.SubmittedBy, &t.ReviewedAt, &t.ReviewedBy, &t.Comment, &t.Note, &t.FinalDate); err != nil {
+			&t.Link, &checks, &t.SubmittedAt, &t.SubmittedBy, &t.ReviewedAt, &t.ReviewedBy, &t.Comment, &t.Note, &t.FinalDate,
+			&t.Custom, (*pqStrings)(&t.Edited)); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(checks, &t.Checks)
+		if t.Edited == nil {
+			t.Edited = []string{}
+		}
 		t.fill(today)
 		out = append(out, &t)
 	}

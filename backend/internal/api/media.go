@@ -42,8 +42,16 @@ func (s *Server) mountMedia(r chi.Router) {
 		r.Post("/media/tasks/{id}/submit", s.mediaSubmit)
 		r.Get("/media/review", s.mediaReview)
 		r.Post("/media/review/approve", s.mediaApproveMany)
-		r.Get("/media/template", s.mediaTemplate)
-		r.Put("/media/template", s.mediaSaveTemplate)
+		r.Post("/media/plans/{id}/template", s.mediaSwitchTemplate)
+		r.Post("/media/plans/{id}/tasks", s.mediaAddTasks)
+		r.Delete("/media/tasks/{id}", s.mediaDeleteTask)
+		r.Post("/media/tasks/{id}/copy", s.mediaCopyTask)
+		r.Post("/media/tasks/{id}/reset", s.mediaResetTask)
+		r.Get("/media/templates", s.mediaTemplates)
+		r.Post("/media/templates", s.mediaCreateTemplate)
+		r.Get("/media/templates/{id}", s.mediaTemplate)
+		r.Put("/media/templates/{id}", s.mediaSaveTemplate)
+		r.Delete("/media/templates/{id}", s.mediaDeleteTemplate)
 		r.Put("/media/teams/{id}/manager", s.mediaSetManager)
 	})
 }
@@ -61,7 +69,8 @@ func actorOf(r *http.Request) (*int64, string) {
 
 // mediaErr maps the package's plain errors to 400s with their Uzbek text.
 func mediaErr(err error) error {
-	for _, e := range []error{media.ErrDone, media.ErrNoLink, media.ErrComment, media.ErrBadDay, media.ErrNoTeams, media.ErrNotReady} {
+	for _, e := range []error{media.ErrDone, media.ErrNoLink, media.ErrComment, media.ErrBadDay, media.ErrNoTeams, media.ErrNotReady,
+		media.ErrNoItems, media.ErrTemplateUsed, media.ErrDefaultTpl, media.ErrNoTemplate, media.ErrTeamNotInPlan, media.ErrNotTemplateTask} {
 		if errors.Is(err, e) {
 			msg := err.Error()
 			return httpx.BadRequest(strings.ToUpper(msg[:1]) + msg[1:])
@@ -396,6 +405,7 @@ func (s *Server) mediaFinalCandidates(w http.ResponseWriter, r *http.Request) {
 type finalBody struct {
 	FinalMatchID *int64 `json:"final_match_id"`
 	FinalDate    string `json:"final_date"`
+	TemplateID   int64  `json:"template_id"` // plan creation: 0 = the default template
 }
 
 // resolveFinal turns the body into (match, day): a match gives its kickoff day.
@@ -444,7 +454,7 @@ func (s *Server) mediaCreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	planID, err := media.CreatePlan(ctx, tx, id, matchID, day, name, mediaNow())
+	planID, err := media.CreatePlan(ctx, tx, id, b.TemplateID, matchID, day, name, mediaNow())
 	if err != nil {
 		httpx.Fail(w, r, mediaErr(dbError(err)))
 		return
@@ -453,7 +463,7 @@ func (s *Server) mediaCreatePlan(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	s.audit(r, "create", "media_plan", planID, map[string]any{"group_id": id, "final_date": day, "final_match_id": matchID})
+	s.audit(r, "create", "media_plan", planID, map[string]any{"group_id": id, "final_date": day, "final_match_id": matchID, "template_id": b.TemplateID})
 	httpx.JSON(w, http.StatusCreated, map[string]any{"id": planID})
 }
 
@@ -728,20 +738,18 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, do func(ctx 
 }
 
 func (s *Server) mediaPatchTask(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		DueDate *string `json:"due_date"` // "" puts the task back on the template day
-	}
+	var b media.TaskPatch
 	if err := httpx.Decode(r, &b); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if b.DueDate == nil {
-		httpx.Fail(w, r, httpx.BadRequest("O‘zgartirish yo‘q"))
+	if f := validatePatch(&b); len(f) > 0 {
+		httpx.Fail(w, r, httpx.Validation(f))
 		return
 	}
 	_, name := actorOf(r)
 	s.taskAction(w, r, func(ctx context.Context, q media.Q, id int64) (*media.Task, error) {
-		return media.SetDue(ctx, q, id, *b.DueDate, name, mediaNow())
+		return media.UpdateTask(ctx, q, id, b, name, mediaNow())
 	}, "update")
 }
 
@@ -872,8 +880,40 @@ func (s *Server) mediaApproveMany(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, 200, map[string]any{"approved": n})
 }
 
+// ---------- templates ----------
+
+func (s *Server) mediaTemplates(w http.ResponseWriter, r *http.Request) {
+	list, err := media.Templates(r.Context(), s.DB)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, 200, map[string]any{"items": list})
+}
+
+func (s *Server) loadTemplateParam(w http.ResponseWriter, r *http.Request) *media.Template {
+	id, err := idParam(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return nil
+	}
+	t, err := media.GetTemplate(r.Context(), s.DB, id)
+	if errors.Is(err, media.ErrNoTemplate) {
+		err = httpx.ErrNotFound
+	}
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return nil
+	}
+	return t
+}
+
 func (s *Server) mediaTemplate(w http.ResponseWriter, r *http.Request) {
-	items, err := media.LoadTemplate(r.Context(), s.DB)
+	t := s.loadTemplateParam(w, r)
+	if t == nil {
+		return
+	}
+	items, err := media.LoadTemplate(r.Context(), s.DB, t.ID)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -883,10 +923,84 @@ func (s *Server) mediaTemplate(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, 200, map[string]any{"items": items, "settings": st})
+	httpx.JSON(w, 200, map[string]any{"template": t, "items": items, "settings": st})
 }
 
-func validateTemplate(items []media.Item, st media.Settings) map[string]any {
+// validateMeta checks the name, note and cycle of a template (trims them).
+func validateMeta(name, note *string, cycle int, f map[string]any) {
+	*name = strings.TrimSpace(*name)
+	*note = strings.TrimSpace(*note)
+	if *name == "" || utf8.RuneCountInString(*name) > 60 {
+		f["name"] = "Nomi 1–60 belgi"
+	}
+	if utf8.RuneCountInString(*note) > 200 {
+		f["note"] = "Izoh 200 belgidan oshmasin"
+	}
+	if cycle < 1 || cycle > 60 {
+		f["cycle_days"] = "Sikl 1 dan 60 kungacha"
+	}
+}
+
+func (s *Server) mediaCreateTemplate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var b struct {
+		Name      string `json:"name"`
+		Note      string `json:"note"`
+		CycleDays int    `json:"cycle_days"`
+		CopyFrom  int64  `json:"copy_from"`
+	}
+	if err := httpx.Decode(r, &b); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if b.CopyFrom > 0 && b.CycleDays == 0 {
+		if src, err := media.GetTemplate(ctx, s.DB, b.CopyFrom); err == nil {
+			b.CycleDays = src.CycleDays
+		}
+	}
+	if b.CycleDays == 0 {
+		b.CycleDays = 11
+	}
+	f := map[string]any{}
+	validateMeta(&b.Name, &b.Note, b.CycleDays, f)
+	if len(f) > 0 {
+		httpx.Fail(w, r, httpx.Validation(f))
+		return
+	}
+	if b.CopyFrom > 0 {
+		if _, err := media.GetTemplate(ctx, s.DB, b.CopyFrom); err != nil {
+			httpx.Fail(w, r, mediaErr(err))
+			return
+		}
+	}
+	id, err := media.CreateTemplate(ctx, s.DB, b.Name, b.Note, b.CycleDays, b.CopyFrom)
+	if err != nil {
+		httpx.Fail(w, r, dbError(err))
+		return
+	}
+	s.audit(r, "create", "media_template", id, map[string]any{"name": b.Name, "copy_from": b.CopyFrom})
+	t, err := media.GetTemplate(ctx, s.DB, id)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, t)
+}
+
+func (s *Server) mediaDeleteTemplate(w http.ResponseWriter, r *http.Request) {
+	t := s.loadTemplateParam(w, r)
+	if t == nil {
+		return
+	}
+	if err := media.DeleteTemplate(r.Context(), s.DB, t.ID); err != nil {
+		httpx.Fail(w, r, mediaErr(err))
+		return
+	}
+	s.audit(r, "delete", "media_template", t.ID, map[string]any{"name": t.Name})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func validateTemplate(items []media.Item, st media.Settings, cycle int) map[string]any {
 	f := map[string]any{}
 	if len(items) == 0 || len(items) > 30 {
 		f["items"] = "1 dan 30 gacha topshiriq bo‘lsin"
@@ -914,9 +1028,11 @@ func validateTemplate(items []media.Item, st media.Settings) map[string]any {
 		case len(it.Offsets) == 0 || len(it.Offsets) > 9:
 			f[key+".offsets"] = "Har bir jamoa uchun kun kiriting"
 		}
-		for _, o := range it.Offsets {
-			if o < -60 || o > 30 {
-				f[key+".offsets"] = "Kun −60 … +30 oralig‘ida bo‘lsin"
+	}
+	if cycle >= 1 && cycle <= 60 {
+		for k, v := range media.OutOfCycle(items, cycle) {
+			if _, ok := f[k]; !ok {
+				f[k] = v
 			}
 		}
 	}
@@ -931,16 +1047,26 @@ func validateTemplate(items []media.Item, st media.Settings) map[string]any {
 
 func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tpl := s.loadTemplateParam(w, r)
+	if tpl == nil {
+		return
+	}
 	var b struct {
-		Items    []media.Item   `json:"items"`
-		Settings media.Settings `json:"settings"`
-		Apply    string         `json:"apply"` // new, unstarted, running
+		Name      string         `json:"name"`
+		Note      string         `json:"note"`
+		CycleDays int            `json:"cycle_days"`
+		IsDefault bool           `json:"is_default"`
+		Items     []media.Item   `json:"items"`
+		Settings  media.Settings `json:"settings"`
+		Apply     string         `json:"apply"` // new, unstarted, running
 	}
 	if err := httpx.Decode(r, &b); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if f := validateTemplate(b.Items, b.Settings); len(f) > 0 {
+	f := validateTemplate(b.Items, b.Settings, b.CycleDays)
+	validateMeta(&b.Name, &b.Note, b.CycleDays, f)
+	if len(f) > 0 {
 		httpx.Fail(w, r, httpx.Validation(f))
 		return
 	}
@@ -959,7 +1085,12 @@ func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	items, err := media.SaveTemplate(ctx, tx, b.Items)
+	meta := &media.Template{ID: tpl.ID, Name: b.Name, Note: b.Note, CycleDays: b.CycleDays, IsDefault: b.IsDefault}
+	if err := media.SaveTemplateMeta(ctx, tx, meta); err != nil {
+		httpx.Fail(w, r, mediaErr(dbError(err)))
+		return
+	}
+	items, err := media.SaveTemplate(ctx, tx, tpl.ID, b.Items)
 	if err != nil {
 		httpx.Fail(w, r, dbError(err))
 		return
@@ -976,6 +1107,9 @@ func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, p := range plans {
+			if p.TemplateID != tpl.ID {
+				continue
+			}
 			var started bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM media_tasks WHERE plan_id=$1 AND due_date <= $2::date)`, p.ID, today).Scan(&started); err != nil {
 				httpx.Fail(w, r, err)
@@ -983,9 +1117,9 @@ func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 			}
 			switch {
 			case !started:
-				err = media.Sync(ctx, tx, p.ID, items, false, now)
+				_, err = media.Sync(ctx, tx, p.ID, items, false, now)
 			case b.Apply == "running" && p.FinalDate >= today:
-				err = media.Sync(ctx, tx, p.ID, items, true, now)
+				_, err = media.Sync(ctx, tx, p.ID, items, true, now)
 			default:
 				continue
 			}
@@ -993,7 +1127,7 @@ func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 				httpx.Fail(w, r, err)
 				return
 			}
-			media.Event(ctx, tx, p.ID, nil, "plan", name, "Shablon o‘zgardi — reja yangilandi")
+			media.Event(ctx, tx, p.ID, nil, "plan", name, "Shablon «"+b.Name+"» o‘zgardi — reja yangilandi")
 			updated++
 		}
 	}
@@ -1001,8 +1135,239 @@ func (s *Server) mediaSaveTemplate(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	s.audit(r, "update", "media_template", 0, map[string]any{"items": len(items), "apply": b.Apply, "plans": updated})
-	httpx.JSON(w, 200, map[string]any{"items": items, "settings": b.Settings, "plans_updated": updated})
+	s.audit(r, "update", "media_template", tpl.ID, map[string]any{"name": b.Name, "items": len(items), "apply": b.Apply, "plans": updated})
+	t, err := media.GetTemplate(ctx, s.DB, tpl.ID)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, 200, map[string]any{"template": t, "items": items, "settings": b.Settings, "plans_updated": updated})
+}
+
+// ---------- a plan's template and its own tasks ----------
+
+// mediaSwitchTemplate gives the plan another template. dry_run answers what
+// would change without changing anything.
+func (s *Server) mediaSwitchTemplate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := s.loadPlanParam(w, r)
+	if p == nil {
+		return
+	}
+	var b struct {
+		TemplateID int64  `json:"template_id"`
+		Scope      string `json:"scope"` // future (default) or all
+		Notify     bool   `json:"notify"`
+		DryRun     bool   `json:"dry_run"`
+	}
+	if err := httpx.Decode(r, &b); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	switch b.Scope {
+	case "":
+		b.Scope = "future"
+	case "future", "all":
+	default:
+		httpx.Fail(w, r, httpx.BadRequest("scope: future yoki all"))
+		return
+	}
+	_, name := actorOf(r)
+	now := mediaNow()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	kept, err := media.SwitchKeptCounts(ctx, tx, p.ID)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	st, err := media.SwitchTemplate(ctx, tx, p.ID, b.TemplateID, b.Scope == "future", name, now)
+	if err != nil {
+		httpx.Fail(w, r, mediaErr(err))
+		return
+	}
+	out := map[string]any{"added": st.Added, "removed": st.Removed, "updated": st.Updated, "kept": kept, "dry_run": b.DryRun}
+	if b.DryRun {
+		httpx.JSON(w, 200, out) // the deferred rollback undoes it
+		return
+	}
+	if b.Notify {
+		for _, team := range p.TeamIDs {
+			team := team
+			_ = media.Outbox(ctx, tx, &team, false, "📋 <b>Media reja yangilandi</b>\n\nGuruh rejasi boshqa shablonga o‘tkazildi. Yangi jadval — /reja",
+				[][]media.Button{{{Text: "📋 Mening rejam", Data: "QP"}}})
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	s.audit(r, "update", "media_plan", p.ID, map[string]any{"template_id": b.TemplateID, "scope": b.Scope, "added": st.Added, "removed": st.Removed})
+	httpx.JSON(w, 200, out)
+}
+
+func trimInput(in *media.TaskInput) map[string]any {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Short = strings.TrimSpace(in.Short)
+	in.Description = strings.TrimSpace(in.Description)
+	in.Sponsor = strings.ToUpper(strings.TrimSpace(in.Sponsor))
+	f := map[string]any{}
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 80 {
+		f["title"] = "Nomi 1–80 belgi"
+	}
+	if utf8.RuneCountInString(in.Short) > 20 {
+		f["short"] = "Qisqa nomi 20 belgidan oshmasin"
+	}
+	if utf8.RuneCountInString(in.Description) > 1000 {
+		f["description"] = "Izoh 1000 belgidan oshmasin"
+	}
+	if in.Stage < 1 || in.Stage > 9 {
+		f["stage"] = "Bosqich 1–9"
+	}
+	if utf8.RuneCountInString(in.Sponsor) > 20 {
+		f["sponsor"] = "Homiy nomi 20 belgidan oshmasin"
+	}
+	if !media.ValidDay(in.DueDate) {
+		f["due_date"] = "Sanani tanlang"
+	}
+	return f
+}
+
+// validatePatch checks the fields that are present, the same way as a new task.
+func validatePatch(p *media.TaskPatch) map[string]any {
+	in := media.TaskInput{Title: "x", Stage: 1, DueDate: "2000-01-01"}
+	if p.Title != nil {
+		in.Title = *p.Title
+	}
+	if p.Short != nil {
+		in.Short = *p.Short
+	}
+	if p.Description != nil {
+		in.Description = *p.Description
+	}
+	if p.Stage != nil {
+		in.Stage = *p.Stage
+	}
+	if p.Sponsor != nil {
+		in.Sponsor = *p.Sponsor
+	}
+	if p.DueDate != nil && *p.DueDate != "" {
+		in.DueDate = *p.DueDate
+	}
+	f := trimInput(&in)
+	if p.Title != nil {
+		p.Title = &in.Title
+	}
+	if p.Short != nil {
+		p.Short = &in.Short
+	}
+	if p.Description != nil {
+		p.Description = &in.Description
+	}
+	if p.Sponsor != nil {
+		p.Sponsor = &in.Sponsor
+	}
+	return f
+}
+
+func (s *Server) mediaAddTasks(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := s.loadPlanParam(w, r)
+	if p == nil {
+		return
+	}
+	var b struct {
+		media.TaskInput
+		TeamIDs []int64 `json:"team_ids"`
+		Notify  bool    `json:"notify"`
+	}
+	if err := httpx.Decode(r, &b); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	f := trimInput(&b.TaskInput)
+	if len(b.TeamIDs) == 0 {
+		f["team_ids"] = "Kamida bitta jamoani tanlang"
+	}
+	if len(f) > 0 {
+		httpx.Fail(w, r, httpx.Validation(f))
+		return
+	}
+	_, name := actorOf(r)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	tasks, err := media.AddTasks(ctx, tx, p.ID, b.TeamIDs, b.TaskInput, name, b.Notify && s.Cfg.MediaBotToken != "", mediaNow())
+	if err != nil {
+		httpx.Fail(w, r, mediaErr(err))
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	s.audit(r, "create", "media_task", p.ID, map[string]any{"title": b.Title, "due_date": b.DueDate, "team_ids": b.TeamIDs})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"items": tasks})
+}
+
+func (s *Server) mediaDeleteTask(w http.ResponseWriter, r *http.Request) {
+	_, name := actorOf(r)
+	s.taskAction(w, r, func(ctx context.Context, q media.Q, id int64) (*media.Task, error) {
+		return media.DeleteTask(ctx, q, id, name, mediaNow())
+	}, "delete")
+}
+
+func (s *Server) mediaResetTask(w http.ResponseWriter, r *http.Request) {
+	_, name := actorOf(r)
+	s.taskAction(w, r, func(ctx context.Context, q media.Q, id int64) (*media.Task, error) {
+		return media.ResetTask(ctx, q, id, name, mediaNow())
+	}, "update")
+}
+
+func (s *Server) mediaCopyTask(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := idParam(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	var b struct {
+		TeamIDs []int64 `json:"team_ids"`
+		Notify  bool    `json:"notify"`
+	}
+	if err := httpx.Decode(r, &b); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if len(b.TeamIDs) == 0 {
+		httpx.Fail(w, r, httpx.Validation(map[string]any{"team_ids": "Kamida bitta jamoani tanlang"}))
+		return
+	}
+	_, name := actorOf(r)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	tasks, err := media.CopyTask(ctx, tx, id, b.TeamIDs, name, b.Notify && s.Cfg.MediaBotToken != "", mediaNow())
+	if err != nil {
+		httpx.Fail(w, r, mediaErr(err))
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	s.audit(r, "create", "media_task", id, map[string]any{"copy_to": b.TeamIDs})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"items": tasks})
 }
 
 func (s *Server) mediaSetManager(w http.ResponseWriter, r *http.Request) {

@@ -134,10 +134,21 @@ func TestMediaPlan(t *testing.T) {
 	if c := call(admin, "GET", fmt.Sprintf("/media/groups/%d/matches", groupID), nil, &cand); c != 200 || len(cand.Items) != 1 || cand.Items[0].Day != "2026-12-05" {
 		t.Fatalf("candidates %d %+v", c, cand)
 	}
+	// --- the test works on its own copy of the default template ---
+	var tlist struct {
+		Items []media.Template `json:"items"`
+	}
+	if c := call(admin, "GET", "/media/templates", nil, &tlist); c != 200 || len(tlist.Items) == 0 || !tlist.Items[0].IsDefault {
+		t.Fatalf("templates %d %+v", c, tlist)
+	}
+	var mine media.Template
+	if c := call(admin, "POST", "/media/templates", map[string]any{"name": "Test " + sfx, "copy_from": tlist.Items[0].ID}, &mine); c != 201 || mine.Items != 7 || mine.CycleDays != 11 || mine.IsDefault {
+		t.Fatalf("copy template %d %+v", c, mine)
+	}
 	if c := call(admin, "POST", fmt.Sprintf("/media/groups/%d/plan", groupID), map[string]any{}, nil); c != 422 {
 		t.Fatalf("a plan needs a final: %d", c)
 	}
-	if c := call(admin, "POST", fmt.Sprintf("/media/groups/%d/plan", groupID), map[string]any{"final_match_id": matchID}, nil); c != 201 {
+	if c := call(admin, "POST", fmt.Sprintf("/media/groups/%d/plan", groupID), map[string]any{"final_match_id": matchID, "template_id": mine.ID}, nil); c != 201 {
 		t.Fatalf("create plan: %d", c)
 	}
 	if c := call(admin, "POST", fmt.Sprintf("/media/groups/%d/plan", groupID), map[string]any{"final_date": "2026-12-05"}, nil); c != 409 {
@@ -283,28 +294,32 @@ func TestMediaPlan(t *testing.T) {
 	}
 
 	// --- template change applied to running plans touches only the future ---
+	tplPath := fmt.Sprintf("/media/templates/%d", mine.ID)
 	var tpl struct {
+		Template media.Template `json:"template"`
 		Items    []media.Item   `json:"items"`
 		Settings media.Settings `json:"settings"`
 	}
-	if c := call(admin, "GET", "/media/template", nil, &tpl); c != 200 || len(tpl.Items) != 7 || tpl.Settings.EveningTime != "20:00" {
+	if c := call(admin, "GET", tplPath, nil, &tpl); c != 200 || len(tpl.Items) != 7 || tpl.Settings.EveningTime != "20:00" || tpl.Template.Groups[0] == "" {
 		t.Fatalf("template %d %+v", c, tpl)
 	}
-	orig := tpl.Items
-	defer func() { // the template is shared by every test run
-		call(admin, "PUT", "/media/template", map[string]any{"items": orig, "settings": tpl.Settings, "apply": "new"}, nil)
-	}()
+	save := func(items []media.Item, cycle int, apply string, out any) int {
+		return call(admin, "PUT", tplPath, map[string]any{"name": "Test " + sfx, "cycle_days": cycle, "items": items, "settings": tpl.Settings, "apply": apply}, out)
+	}
 	items := append([]media.Item(nil), tpl.Items...)
 	items[6].Description = "Final kuni TV-efirga chaqiruv (yangi matn)"
 	bad := append([]media.Item(nil), items...)
 	bad[0].Title = ""
-	if c := call(admin, "PUT", "/media/template", map[string]any{"items": bad, "settings": tpl.Settings, "apply": "running"}, nil); c != 422 {
+	if c := save(bad, 11, "running", nil); c != 422 {
 		t.Fatalf("empty title: %d", c)
+	}
+	if c := save(items, 9, "running", nil); c != 422 {
+		t.Fatalf("D−10 outside a 9-day cycle: %d", c)
 	}
 	var saved struct {
 		PlansUpdated int `json:"plans_updated"`
 	}
-	if c := call(admin, "PUT", "/media/template", map[string]any{"items": items, "settings": tpl.Settings, "apply": "running"}, &saved); c != 200 || saved.PlansUpdated < 1 {
+	if c := save(items, 11, "running", &saved); c != 200 || saved.PlansUpdated != 1 {
 		t.Fatalf("save template %d %+v", c, saved)
 	}
 	g = load()
@@ -324,6 +339,116 @@ func TestMediaPlan(t *testing.T) {
 		t.Errorf("Prime XI as the 1st team: %+v", x)
 	}
 
+	// --- a task of its own for two teams, one day before the final (07.12) ---
+	var added struct {
+		Items []media.Task `json:"items"`
+	}
+	in := map[string]any{"team_ids": []int64{alf, pxi}, "title": "Intervyu — kapitan bilan", "short": "Intervyu", "stage": 3, "due_date": "2026-12-06", "notify": true}
+	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/tasks", planID), map[string]any{"team_ids": []int64{alf}, "title": " ", "stage": 3, "due_date": "2026-12-06"}, nil); c != 422 {
+		t.Fatalf("task without a title: %d", c)
+	}
+	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/tasks", planID), in, &added); c != 201 || len(added.Items) != 2 || !added.Items[0].Custom || added.Items[0].DayOffset != -1 {
+		t.Fatalf("custom tasks %d %+v", c, added)
+	}
+	custom := added.Items[0]
+
+	// --- a template task edited by hand keeps the edit through template updates ---
+	ofl := find(g, ben, "Oflayn tomoshaga taklif")
+	if c := call(admin, "PATCH", fmt.Sprintf("/media/tasks/%d", ofl.ID), map[string]any{"title": "Oflayn — Benom stadioni"}, &tk); c != 200 || len(tk.Edited) != 1 || tk.Edited[0] != "title" {
+		t.Fatalf("edit %d %+v", c, tk)
+	}
+	// a deleted template task does not come back
+	rwb := media.Task{}
+	for _, x := range g.Tasks {
+		if x.TeamID == ben && x.Sponsor == "RWB" {
+			rwb = x
+		}
+	}
+	if c := call(admin, "DELETE", fmt.Sprintf("/media/tasks/%d", rwb.ID), nil, nil); c != 200 {
+		t.Fatalf("delete task %d", c)
+	}
+	items[4].Description = "Stadionga chaqiruv (yangi)"
+	if c := save(items, 11, "running", nil); c != 200 {
+		t.Fatalf("save template %d", c)
+	}
+	g = load()
+	x := find(g, ben, "Oflayn — Benom stadioni")
+	if x.Description != "Stadionga chaqiruv (yangi)" {
+		t.Errorf("not edited field must follow the template: %q", x.Description)
+	}
+	for _, y := range g.Tasks {
+		if y.TeamID == ben && y.Sponsor == "RWB" {
+			t.Errorf("deleted template task is back: %+v", y)
+		}
+	}
+	// back to the template
+	if c := call(admin, "POST", fmt.Sprintf("/media/tasks/%d/reset", ofl.ID), nil, &tk); c != 200 || tk.Title != "Oflayn tomoshaga taklif" || len(tk.Edited) != 0 {
+		t.Fatalf("reset %d %+v", c, tk)
+	}
+	if c := call(admin, "POST", fmt.Sprintf("/media/tasks/%d/reset", custom.ID), nil, nil); c != 400 {
+		t.Fatalf("reset a custom task: %d", c)
+	}
+	// copy the custom task to Benom
+	if c := call(admin, "POST", fmt.Sprintf("/media/tasks/%d/copy", custom.ID), map[string]any{"team_ids": []int64{ben}}, &added); c != 201 || len(added.Items) != 1 || added.Items[0].TeamID != ben || added.Items[0].DueDate != "2026-12-06" {
+		t.Fatalf("copy %d %+v", c, added)
+	}
+	// a custom task's day can move; it keeps following the final
+	if c := call(admin, "PATCH", fmt.Sprintf("/media/tasks/%d", added.Items[0].ID), map[string]any{"due_date": "2026-12-05"}, &tk); c != 200 || tk.DayOffset != -2 || tk.Locked {
+		t.Fatalf("custom day %d %+v", c, tk)
+	}
+
+	// --- a shorter template (7 days) for the group: preview, then switch ---
+	var short media.Template
+	if c := call(admin, "POST", "/media/templates", map[string]any{"name": "Qisqa " + sfx, "cycle_days": 7}, &short); c != 201 || short.Items != 0 {
+		t.Fatalf("new template %d %+v", c, short)
+	}
+	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/template", planID), map[string]any{"template_id": short.ID}, nil); c != 400 {
+		t.Fatalf("switch to an empty template: %d", c)
+	}
+	sItems := []media.Item{items[0], items[2], items[6]}
+	sItems[0].ID, sItems[1].ID, sItems[2].ID = 0, 0, 0
+	sItems[0].Offsets, sItems[1].Offsets = []int{-6, -5, -4}, []int{-3, -2, -1}
+	if c := call(admin, "PUT", fmt.Sprintf("/media/templates/%d", short.ID), map[string]any{"name": "Qisqa " + sfx, "cycle_days": 7, "items": sItems, "settings": tpl.Settings}, nil); c != 200 {
+		t.Fatalf("save short %d", c)
+	}
+	before := len(load().Tasks)
+	var sw struct {
+		Added   int              `json:"added"`
+		Removed int              `json:"removed"`
+		Kept    media.SwitchKept `json:"kept"`
+	}
+	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/template", planID), map[string]any{"template_id": short.ID, "dry_run": true}, &sw); c != 200 || sw.Removed == 0 || sw.Kept.Custom != 3 || sw.Kept.DoneReview != 1 {
+		t.Fatalf("switch preview %d %+v", c, sw)
+	}
+	if g = load(); len(g.Tasks) != before {
+		t.Fatalf("dry run changed the plan: %d → %d", before, len(g.Tasks))
+	}
+	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/template", planID), map[string]any{"template_id": short.ID}, &sw); c != 200 {
+		t.Fatalf("switch %d", c)
+	}
+	g = load()
+	customs := 0
+	for _, y := range g.Tasks {
+		if y.Custom {
+			customs++
+		}
+		if !y.Custom && y.DueDate > "2026-11-28" && y.Title == "Homiy post" {
+			t.Errorf("a future task of the old template stayed: %+v", y)
+		}
+	}
+	if customs != 3 {
+		t.Errorf("custom tasks after the switch: %d", customs)
+	}
+	if x := find(g, pxi, "Chaqiruv — guruhga"); x.Status != "done" {
+		t.Errorf("done task after the switch: %+v", x)
+	}
+	if c := call(admin, "DELETE", fmt.Sprintf("/media/templates/%d", short.ID), nil, nil); c != 400 {
+		t.Fatalf("delete a used template: %d", c)
+	}
+	if c := call(admin, "DELETE", fmt.Sprintf("/media/templates/%d", tlist.Items[0].ID), nil, nil); c != 400 {
+		t.Fatalf("delete the default template: %d", c)
+	}
+
 	// --- reminders need the bot ---
 	if c := call(admin, "POST", fmt.Sprintf("/media/plans/%d/remind", planID), nil, nil); c != 400 {
 		t.Fatalf("remind without a bot: %d", c)
@@ -341,6 +466,11 @@ func TestMediaPlan(t *testing.T) {
 	}
 	if c := call(admin, "DELETE", fmt.Sprintf("/media/plans/%d", planID), nil, nil); c != 204 {
 		t.Fatalf("delete %d", c)
+	}
+	for _, id := range []int64{mine.ID, short.ID} {
+		if c := call(admin, "DELETE", fmt.Sprintf("/media/templates/%d", id), nil, nil); c != 204 {
+			t.Fatalf("delete template %d: %d", id, c)
+		}
 	}
 	must(`DELETE FROM matches WHERE id = $1`, matchID)
 	must(`DELETE FROM teams WHERE id IN ($1,$2,$3)`, alf, ben, pxi)

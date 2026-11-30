@@ -115,7 +115,7 @@ func TestMediaBot(t *testing.T) {
 
 	// the plan, made before the cycle started (so every task may be reminded)
 	start := time.Date(2026, 11, 20, 10, 0, 0, 0, media.TZ)
-	planID, err := media.CreatePlan(ctx, conn, groupID, nil, "2026-12-05", "test", start)
+	planID, err := media.CreatePlan(ctx, conn, groupID, 0, nil, "2026-12-05", "test", start)
 	if err != nil {
 		t.Fatal(err)
 	}
