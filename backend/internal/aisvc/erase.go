@@ -37,6 +37,10 @@ const erasePrompt = `Image 1 is a studio picture of a football jersey. The trans
 Remove that badge completely. Fill its place with the jersey's own fabric print: continue the surrounding shapes, halftone dots, lines and colours seamlessly, as if no badge had ever been printed there.
 Do not draw any logo, letter, emblem, patch or new object. Keep the fabric folds and the lighting of the surrounding jersey. Change nothing outside the mask.`
 
+// eraseMinSide: the square sent to the model is at least 1024 px — the image
+// models refuse small sizes («below the current minimum pixel budget» for 512×512).
+const eraseMinSide = 1024
+
 // eraseGeometry returns the editable box (the crest plus a margin) and the
 // square around it that is sent to the model.
 func eraseGeometry(b image.Rectangle, box Zone) (edit image.Rectangle, paint Zone, err error) {
@@ -47,7 +51,7 @@ func eraseGeometry(b image.Rectangle, box Zone) (edit image.Rectangle, paint Zon
 	m := max(box.W, box.H) * 12 / 100
 	edit = image.Rect(r.Min.X-m, r.Min.Y-m, r.Max.X+m, r.Max.Y+m).Intersect(b)
 	side := max(edit.Dx(), edit.Dy()) * 3
-	side = min(max(side, 512), b.Dx(), b.Dy())
+	side = min(max(side, eraseMinSide), b.Dx(), b.Dy())
 	side = side / 16 * 16
 	cx, cy := (edit.Min.X+edit.Max.X)/2, (edit.Min.Y+edit.Max.Y)/2
 	x := min(max(cx-side/2, b.Min.X), b.Max.X-side)
@@ -104,6 +108,9 @@ func (s *Service) Erase(ctx context.Context, in EraseInput) (EraseResult, error)
 		}
 		model := st.ImageModel[name]
 		w, h := paint.W, paint.H
+		if w < eraseMinSide { // a small picture: the crop is sent enlarged, the models refuse small sizes
+			w, h = eraseMinSide, eraseMinSide
+		}
 		if name != "openai" || strings.HasPrefix(model, "gpt-image-1") || strings.HasPrefix(model, "chatgpt-image") {
 			w, h = 1024, 1024
 		}

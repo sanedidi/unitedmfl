@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -23,6 +24,9 @@ func TestEraseGeometry(t *testing.T) {
 	}
 	if !edit.In(paint.rect()) || paint.W != paint.H || paint.W%16 != 0 || !paint.rect().In(b) {
 		t.Fatalf("edit %v paint %+v", edit, paint)
+	}
+	if paint.W < 1024 { // the models refuse small sizes
+		t.Fatalf("square too small for the model: %+v", paint)
 	}
 	if edit.Min.X >= 330 || edit.Max.X <= 470 { // a margin around the crest
 		t.Fatalf("edit box without margin: %v", edit)
@@ -98,6 +102,11 @@ func newEraseService(t *testing.T) *Service {
 			r.ParseMultipartForm(80 << 20)
 			var ww, hh int
 			fmtSscan(r.MultipartForm.Value["size"][0], &ww, &hh)
+			if ww*hh < 1024*1024 { // as the live model answers
+				w.WriteHeader(400)
+				fmt.Fprintf(w, `{"error":{"message":"Invalid size '%dx%d'. Requested resolution is below the current minimum pixel budget."}}`, ww, hh)
+				return
+			}
 			img := image.NewRGBA(image.Rect(0, 0, ww, hh))
 			for i := 0; i < len(img.Pix); i += 4 {
 				img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 0xF0, 0x20, 0xA0, 0xFF
