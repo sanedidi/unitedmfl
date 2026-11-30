@@ -330,9 +330,27 @@ func Write(sh Sheet) ([]byte, error) {
 }
 
 func sheetXML(sh Sheet) string {
+	// Every row and every cell up to the last column is written, empty ones too,
+	// with an explicit dimension and row height: macOS Quick Look / Numbers
+	// otherwise stretch a row whose first cells are missing and drop empty rows.
+	cols := len(sh.Widths)
+	for _, row := range sh.Rows {
+		if len(row) > cols {
+			cols = len(row)
+		}
+	}
+	if cols == 0 {
+		cols = 1
+	}
+	rows := len(sh.Rows)
+	if rows == 0 {
+		rows = 1
+	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
+	fmt.Fprintf(&b, `<dimension ref="A1:%s%d"/>`, ColName(cols-1), rows)
+	b.WriteString(`<sheetFormatPr defaultRowHeight="15"/>`)
 	if len(sh.Widths) > 0 {
 		b.WriteString("<cols>")
 		for i, w := range sh.Widths {
@@ -344,14 +362,19 @@ func sheetXML(sh Sheet) string {
 	}
 	b.WriteString("<sheetData>")
 	for ri, row := range sh.Rows {
-		fmt.Fprintf(&b, `<row r="%d">`, ri+1)
-		for ci, c := range row {
-			if c.Text == "" {
-				continue
+		fmt.Fprintf(&b, `<row r="%d" spans="1:%d" ht="15" customHeight="1">`, ri+1, cols)
+		for ci := 0; ci < cols; ci++ {
+			var c Cell
+			if ci < len(row) {
+				c = row[ci]
 			}
 			style := ""
 			if c.Bold {
 				style = ` s="1"`
+			}
+			if c.Text == "" {
+				fmt.Fprintf(&b, `<c r="%s%d"%s/>`, ColName(ci), ri+1, style)
+				continue
 			}
 			fmt.Fprintf(&b, `<c r="%s%d" t="inlineStr"%s><is><t xml:space="preserve">%s</t></is></c>`, ColName(ci), ri+1, style, esc(c.Text))
 		}
