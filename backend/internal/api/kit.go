@@ -137,6 +137,7 @@ func teamKitChanged(s *Server, id int64, old, cur map[string]any) {
 	s.kitResetStrict(context.Background(), id) // passport and master belong to the previous photo
 	if kit == "" {                             // kit removed: stop pending work, keep approved pictures until changed
 		s.kit.cancel(s.kitStopTeam(context.Background(), id))
+		go s.leagueApplyTeamBG(id) // back on the league kit, when there is one
 		return
 	}
 	go func() {
@@ -191,7 +192,7 @@ func kitPhotoChanged(tbl string) func(s *Server, id int64, old, cur map[string]a
 			}
 			ready := ` AND t.kit_etalon_status='approved'`
 			res, err := s.DB.ExecContext(ctx, `UPDATE `+tbl+` p SET kit_status='queued', kit_updated_at=now()
-				FROM teams t WHERE p.id=$1 AND t.id=p.team_id AND t.kit_url<>'' AND p.photo_url<>''`+ready, id)
+				FROM teams t WHERE p.id=$1 AND t.id=p.team_id AND (t.kit_url<>'' OR t.kit_league) AND p.photo_url<>''`+ready, id)
 			if err == nil {
 				if n, _ := res.RowsAffected(); n > 0 {
 					s.kit.kick()
@@ -215,7 +216,7 @@ func (s *Server) kitQueueTeam(ctx context.Context, team int64, includeApproved b
 	if includeApproved {
 		cond = `AND kit_status <> 'running'`
 	}
-	team2 := `kit_url<>'' AND kit_etalon_status='approved'`
+	team2 := `(kit_url<>'' OR kit_league) AND kit_etalon_status='approved'`
 	tag := ""
 	if cfg, _, ok := s.kitConfig(ctx); ok {
 		tag = cfg.srcTag()
@@ -389,7 +390,7 @@ func (s *Server) kitClaim(ctx context.Context, tbl string) (kitJob, error) {
 		FROM teams t
 		WHERE p.id = (SELECT id FROM `+tbl+` WHERE kit_status='queued' ORDER BY kit_updated_at NULLS FIRST, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		  AND t.id = p.team_id
-		RETURNING p.id, p.full_name, `+role+`, `+number+`, p.photo_url, p.kit_hint, t.name, t.kit_url, t.kit_description, t.kit_has_number, t.kit_number_style,
+		RETURNING p.id, p.full_name, `+role+`, `+number+`, p.photo_url, p.kit_hint, t.name, CASE WHEN t.kit_url='' AND t.kit_league THEN t.kit_etalon_url ELSE t.kit_url END, t.kit_description, t.kit_has_number, t.kit_number_style,
 			t.kit_etalon_url, t.kit_etalon_alpha_url, t.kit_etalon_status, coalesce(t.kit_etalon_zone, 'null'::jsonb), coalesce(t.kit_passport, 'null'::jsonb)`).
 		Scan(&j.id, &j.name, &j.role, &j.number, &j.photo, &j.hint, &j.team, &j.kitURL, &j.description, &j.kitHasNumber, &j.numberStyle,
 			&j.etalonURL, &j.etalonAlpha, &j.etalonStatus, &j.etalonZone, &j.passport)
@@ -583,7 +584,7 @@ func kitPersonSelect(tbl string) string {
 		extra = `NULL::text, p.role`
 	}
 	return `SELECT p.id, p.full_name, ` + extra + `, p.team_id, p.photo_url, p.kit_photo_url, p.kit_approved_url, p.kit_status, p.kit_error,
-	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, coalesce(t.kit_url,'')<>'', p.kit_usage,
+	p.kit_hint, p.kit_analysis, p.kit_model, p.kit_updated_at, (coalesce(t.kit_url,'')<>'' OR coalesce(t.kit_league, false)), p.kit_usage,
 	p.kit_src<>'' AND p.kit_src IN (coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|v2', coalesce(t.kit_etalon_url,'') || '|' || p.photo_url || '|free')
 	FROM ` + tbl + ` p LEFT JOIN teams t ON t.id=p.team_id`
 }
@@ -672,13 +673,15 @@ func (s *Server) kitTeamView(w http.ResponseWriter, r *http.Request) {
 		EtalonMeta     json.RawMessage `json:"kit_etalon_meta"`
 		EtalonZone     json.RawMessage `json:"kit_etalon_zone"`
 		Usage          json.RawMessage `json:"kit_usage"`
+		League         bool            `json:"kit_league"` // the master comes from the league kit
+		CrestURL       string          `json:"crest_url"`
 	}
 	var passport, meta, zone, usage []byte
 	err = s.DB.QueryRowContext(r.Context(), `SELECT id, name, kit_url, kit_description, kit_has_number, kit_number_style,
-		kit_upright_url, kit_passport, kit_passport_status, kit_passport_error, kit_etalon_url, kit_etalon_status, kit_etalon_error, kit_etalon_meta, kit_etalon_zone, kit_usage
+		kit_upright_url, kit_passport, kit_passport_status, kit_passport_error, kit_etalon_url, kit_etalon_status, kit_etalon_error, kit_etalon_meta, kit_etalon_zone, kit_usage, kit_league, crest_url
 		FROM teams WHERE id=$1`, id).
 		Scan(&team.ID, &team.Name, &team.KitURL, &team.Description, &team.HasNumber, &team.NumberStyle,
-			&team.UprightURL, &passport, &team.PassportStatus, &team.PassportError, &team.EtalonURL, &team.EtalonStatus, &team.EtalonError, &meta, &zone, &usage)
+			&team.UprightURL, &passport, &team.PassportStatus, &team.PassportError, &team.EtalonURL, &team.EtalonStatus, &team.EtalonError, &meta, &zone, &usage, &team.League, &team.CrestURL)
 	team.Passport, team.EtalonMeta, team.EtalonZone, team.Usage = nullRaw(passport), nullRaw(meta), nullRaw(zone), nullRaw(usage)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.Fail(w, r, httpx.ErrNotFound)
@@ -743,7 +746,11 @@ func (s *Server) kitTeamView(w http.ResponseWriter, r *http.Request) {
 	if mode == "" {
 		mode = "free"
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"team": team, "players": players, "staff": staff, "counts": counts, "tokens": tokens, "open": open,
+	var league struct {
+		On bool `json:"on"` // switched on and an approved template exists
+	}
+	_ = s.DB.QueryRowContext(r.Context(), `SELECT enabled AND active_url<>'' FROM league_kit WHERE id=1`).Scan(&league.On)
+	httpx.JSON(w, http.StatusOK, map[string]any{"team": team, "players": players, "staff": staff, "counts": counts, "tokens": tokens, "open": open, "league": league,
 		"ai": map[string]any{"on": ok, "model": model, "quality": cfg.Quality, "auto_on_kit": cfg.AutoOnKit, "auto_on_player": cfg.AutoOnPlayer,
 			"mode": mode, "head_quality": cfg.HeadQuality, "etalon_quality": cfg.EtalonQuality}})
 }
@@ -780,8 +787,9 @@ func (s *Server) kitTeamAction(action string) http.HandlerFunc {
 				return
 			}
 			var kit string
-			_ = s.DB.QueryRowContext(r.Context(), `SELECT kit_url FROM teams WHERE id=$1`, id).Scan(&kit)
-			if kit == "" {
+			var league bool
+			_ = s.DB.QueryRowContext(r.Context(), `SELECT kit_url, kit_league FROM teams WHERE id=$1`, id).Scan(&kit, &league)
+			if kit == "" && !league {
 				httpx.Fail(w, r, httpx.Validation(map[string]any{"kit_url": "Avval forma rasmini yuklang va saqlang"}))
 				return
 			}

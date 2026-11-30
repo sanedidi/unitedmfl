@@ -83,7 +83,7 @@ export function TeamKitSection({ c }: { c: CardCtx }) {
   return (
     <>
       <KitCard c={c} data={data} onChanged={reload} onData={(d) => (d ? setData(d) : reload())} />
-      {teamId && data && (data.team.kit_url || [...data.players, ...data.staff].some((p) => p.kit_status)) && <KitPlayersCard data={data} onChanged={reload} />}
+      {teamId && data && (data.team.kit_url || data.team.kit_league || [...data.players, ...data.staff].some((p) => p.kit_status)) && <KitPlayersCard data={data} onChanged={reload} />}
     </>
   );
 }
@@ -95,6 +95,8 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
   // the server copy (refreshed after every save), not the page's initial item
   const savedKit = data ? data.team.kit_url : String(c.item?.kit_url || "");
   const unsaved = kit !== savedKit;
+  // no kit of its own: the master comes from the league kit (AI-servis → Liga formasi)
+  const league = !kit && !unsaved && !!data?.team.kit_league;
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -124,9 +126,13 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
   }
   return (
     <div className="card">
-      <div className="card-head"><h3>{tx("Forma")}</h3><span className="muted small">{!kit ? tx("Ixtiyoriy · keyin ham yuklash mumkin") : strict ? tx("Qat‘iy rejim · forma o‘zgarmaydi") : tx("Erkin rejim · forma etalondan olinadi")}</span></div>
+      <div className="card-head"><h3>{tx("Forma")}</h3><span className="muted small">{league
+        ? (data!.team.kit_etalon_url ? tx("Liga formasi · avtomatik") : tx("Liga formasi · emblema kerak"))
+        : !kit ? tx("Ixtiyoriy · keyin ham yuklash mumkin") : strict ? tx("Qat‘iy rejim · forma o‘zgarmaydi") : tx("Erkin rejim · forma etalondan olinadi")}</span></div>
       <div className="card-pad stack" style={{ gap: 12 }}>
-        {!kit ? (
+        {league ? (
+          <LeagueTeamKit data={data!} uploading={uploading} onUpload={() => fileRef.current?.click()} />
+        ) : !kit ? (
           <>
             <Dropzone onFile={upload} busy={uploading}>
               <span className="muted"><ShirtIcon /></span>
@@ -162,14 +168,50 @@ function KitCard({ c, data, onChanged, onData }: { c: CardCtx; data: TeamKit | n
                 <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={uploading}><I.upload size={16} /> {uploading ? tx("Yuklanmoqda…") : tx("Formani almashtirish")}</button>
                 <button type="button" className="btn btn-ghost danger-text" onClick={() => c.set("kit_url", "")}>{tx("Olib tashlash")}</button>
               </div>
-              <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+
             </div>
           </div>
           {!unsaved && c.item && data && <StrictKit data={data} onChanged={onData} />}
           </>
         )}
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
       </div>
     </div>
+  );
+}
+
+/** The team without a kit of its own: its master is the league kit with the team emblem. */
+function LeagueTeamKit({ data, uploading, onUpload }: { data: TeamKit; uploading: boolean; onUpload: () => void }) {
+  const t = data.team;
+  const ok = t.kit_etalon_status === "approved" && !!t.kit_etalon_url;
+  return (
+    <>
+      <div className="league-kit">
+        {ok
+          ? <a href={t.kit_etalon_url} target="_blank" rel="noopener noreferrer"><img src={t.kit_etalon_url} alt={tx("Etalon")} /></a>
+          : <div className="league-empty"><ShirtIcon /></div>}
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="row" style={{ gap: 8 }}><b>{tx("Etalon")}</b>
+            {ok ? <Badge tone="ok">{tx("Tasdiqlangan · avtomatik")}</Badge> : t.kit_etalon_status === "error" ? <Badge tone="danger">{tx("Xato")}</Badge> : <Badge tone="warn">{tx("Emblema yo‘q")}</Badge>}
+          </div>
+          <div className="kv-list compact">
+            <div><span>{tx("Forma")}</span><span>{tx("Liga formasi (umumiy shablon)")}</span></div>
+            <div><span>{tx("Gerb")}</span><span>{t.crest_url ? tx("Jamoa emblemasi — «Emblema» kartasidan") : "—"}</span></div>
+            <div><span>{tx("Homiylar")}</span><span>{tx("shablondan — o‘zgarmaydi")}</span></div>
+            <div><span>{tx("Yangilanadi")}</span><span>{tx("emblema yoki liga shabloni o‘zgarsa — avtomatik")}</span></div>
+          </div>
+          {t.kit_etalon_status === "error"
+            ? <div className="alert danger small"><I.alert size={14} /><span>{t.kit_etalon_error || tx("Etalonni yig‘ib bo‘lmadi")}</span></div>
+            : <div className="note-box small">{ok
+              ? tx("Gerb kod bilan qo‘yilgan, AI chizmagan — 0 token. Jamoaning o‘z formasi bo‘lsa, «O‘z formasini yuklash» — shunda AI pasport va etalonni odatdagidek yaratadi.")
+              : tx("O‘ngdagi «Emblema» kartasida jamoa emblemasini yuklang va saqlang — liga formasi darhol yig‘iladi.")}</div>}
+        </div>
+      </div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button type="button" className="btn" onClick={onUpload} disabled={uploading}><I.upload size={16} /> {uploading ? tx("Yuklanmoqda…") : tx("O‘z formasini yuklash")}</button>
+        <Link className="btn btn-ghost" to="/ai/league-kit">{tx("Liga formasi sozlamalari")}</Link>
+      </div>
+    </>
   );
 }
 
@@ -238,7 +280,7 @@ function KitPlayersCard({ data, onChanged }: { data: TeamKit; onChanged: () => v
               <button type="button" className="btn btn-primary" disabled={!review || !!busy} onClick={() => run(() => kitApi.approveAll(teamId), "approve", tx("Tasdiqlandi — saytda yangilandi"))}>{tx("Tekshiruvdagilarni tasdiqlash ({0})", review)}</button>
               <button type="button" className="btn" disabled={!!busy || !ready} title={tx("Avval 3 ta o‘yinchida natijani ko‘ring, keyin butun jamoani kiyintiring")}
                 onClick={() => run(() => kitApi.test(teamId), "test", tx("3 ta o‘yinchi navbatga qo‘yildi"))}>{tx("3 ta o‘yinchida sinash")}</button>
-              <button type="button" className="btn" disabled={!!busy || !data.team.kit_url || !ready} onClick={rerunAll}>{tx("Hammasini kiyintirish")}</button>
+              <button type="button" className="btn" disabled={!!busy || !(data.team.kit_url || data.team.kit_league) || !ready} onClick={rerunAll}>{tx("Hammasini kiyintirish")}</button>
             </>}
           <div className="grow" />
           {data.ai.model && <span className="muted small">{data.ai.model} · {strict ? data.ai.head_quality : data.ai.quality === "high" ? tx("Yuqori") : data.ai.quality === "medium" ? tx("O‘rta") : tx("Past")}</span>}

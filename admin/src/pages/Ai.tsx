@@ -5,6 +5,7 @@ import { useDebounced, useLoad } from "@/lib/hooks";
 import { fmtDateTime } from "@/lib/format";
 import { aiApi, PROVIDER_LABEL, QUALITY_LABEL, STATUS_LABEL, type AiGeneration, type AiSettings, type ProviderName, type ProviderView } from "@/lib/ai";
 import { KitPromptsCard, KitPromptsHelp } from "@/components/KitPrompts";
+import { LeagueKitTab } from "@/components/LeagueKit";
 import { PageHead } from "@/components/Layout";
 import { Badge, Empty, ErrorBox, Field, Loading, Pager, useConfirm, useToast } from "@/components/ui";
 import { I } from "@/components/Icons";
@@ -18,11 +19,13 @@ export function AiPage() {
       <nav className="tabs" aria-label={tx("AI-servis bo‘limlari")}>
         <NavLink to="/ai" end className={({ isActive }) => `tab-link${isActive ? " on" : ""}`}>{tx("Ulanishlar")}</NavLink>
         <NavLink to="/ai/settings" className={({ isActive }) => `tab-link${isActive ? " on" : ""}`}>{tx("Rasm generatsiyasi")}</NavLink>
+        <NavLink to="/ai/league-kit" className={({ isActive }) => `tab-link${isActive ? " on" : ""}`}>{tx("Liga formasi")}</NavLink>
         <NavLink to="/ai/history" className={({ isActive }) => `tab-link${isActive ? " on" : ""}`}>{tx("Tarix")}</NavLink>
       </nav>
       <Routes>
         <Route index element={<Connections />} />
         <Route path="settings" element={<SettingsTab />} />
+        <Route path="league-kit" element={<LeagueKitTab />} />
         <Route path="history" element={<History />} />
       </Routes>
     </>

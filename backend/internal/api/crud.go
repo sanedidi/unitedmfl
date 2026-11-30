@@ -517,6 +517,7 @@ var teamsRes = &resource{table: "teams", entity: "team", touch: true, order: "gr
 		"city": txt(80), "about": txt(500), "manager_role": enum("", "captain", "manager", "coach", "other"), "manager_email": txt(120)},
 	afterWrite: func(s *Server, id int64, old, cur map[string]any) {
 		teamKitChanged(s, id, old, cur)
+		leagueTeamChanged(s, id, old, cur)
 		teamStickerChanged(s)
 	},
 	afterDelete: func(s *Server, id int64, old map[string]any) { teamStickerChanged(s) }}

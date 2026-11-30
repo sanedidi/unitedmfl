@@ -894,6 +894,7 @@ func syncDraft(d *cabDoc, approved []changeItem, newIDs map[string]int64) {
 func (s *Server) runCabHooks(teamID int64, h *cabHooks) {
 	if h.crest {
 		teamStickerChanged(s)
+		go s.leagueApplyTeamBG(teamID) // the league kit carries the emblem
 	}
 	if h.kitChanged {
 		teamKitChanged(s, teamID, map[string]any{"kit_url": h.kitOld}, map[string]any{"kit_url": h.kitNew})

@@ -71,7 +71,12 @@ export type TeamKit = {
     kit_etalon_error: string;
     kit_etalon_meta: KitEtalonMeta | null;
     kit_usage: KitUsage | null;
+    /** the master comes from the league kit (the team has no kit of its own) */
+    kit_league: boolean;
+    crest_url: string;
   };
+  /** on: the league kit is switched on and has an approved template */
+  league: { on: boolean };
   players: KitPlayer[];
   staff: KitPlayer[];
   counts: Partial<Record<KitStatus | "on_site" | "no_number" | "strict", number>>;
@@ -98,6 +103,40 @@ export const kitApi = {
   player: (id: number) => api.get<KitPlayer>(`/admin/players/${id}/kit`),
   act: (id: number, action: "approve" | "reject" | "revert" | "regenerate", hint?: string, kind: KitPlayer["kind"] = "player") =>
     api.post<KitPlayer>(`/admin/${kind === "staff" ? "team-staff" : "players"}/${id}/kit/${action}`, hint ? { hint } : undefined),
+};
+
+/* ---------- league kit (AI-servis → Liga formasi) ---------- */
+
+export type LeagueCrest = { x: number; y: number; size: number; mode: "cut" | "asis" };
+export type LeagueKit = {
+  enabled: boolean;
+  source_team_id: number | null;
+  source_team: string;
+  /** the sample: an approved master of a team with its own kit */
+  source_url: string;
+  /** the sample with the crest removed by the AI, waiting for approval */
+  draft_url: string;
+  draft_status: "" | "running" | "draft" | "error";
+  draft_error: string;
+  /** the approved template the teams are built from */
+  active_url: string;
+  approved_at: string | null;
+  approved_by: string;
+  crest: LeagueCrest;
+  usage: KitUsage | null;
+  width: number;
+  height: number;
+};
+export type LeagueTeam = { id: number; name: string; crest_url: string; state: "league" | "own" | "nocrest" | "error" | "off"; etalon_url: string; error: string };
+export type LeagueView = { kit: LeagueKit; teams: LeagueTeam[]; sources: { id: number; name: string; etalon_url: string }[]; ai: boolean };
+
+export const leagueApi = {
+  get: () => api.get<LeagueView>("/admin/league-kit"),
+  save: (body: { enabled: boolean; crest: LeagueCrest }) => api.put<LeagueView>("/admin/league-kit", body),
+  source: (teamId: number) => api.post<LeagueView>("/admin/league-kit/source", { team_id: teamId }),
+  erase: () => api.post<LeagueView>("/admin/league-kit/erase"),
+  approve: () => api.post<LeagueView>("/admin/league-kit/approve"),
+  discard: () => api.post<LeagueView>("/admin/league-kit/discard"),
 };
 
 export const STAFF_ROLES: Record<string, string> = {

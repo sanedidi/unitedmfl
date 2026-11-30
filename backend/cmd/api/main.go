@@ -49,6 +49,8 @@ func run() error {
 	server.ResetStaleAIJobs(ctx)
 	// dresses players in their team kit (AI service), two at a time
 	server.StartKitWorker(ctx)
+	// league kit: teams without a kit of their own get the league master (no-op while it is off)
+	go server.LeagueKitSync()
 	// copy hero images from the old site into /uploads (no-op once done), then
 	// turn images uploaded before WebP conversion into WebP (no-op once done)
 	go func() {

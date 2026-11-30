@@ -1017,6 +1017,7 @@ func (s *Server) approveApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	note := fmt.Sprintf("Jamoa yaratildi: %s · yangi o‘yinchilar %d, ko‘chirilgan %d, shtab %d", a.Team.Name, created, moved, len(a.Staff))
 	s.appEvent(ctx, id, "approved", note, userID(r))
+	go s.leagueApplyTeamBG(teamID) // a new team without a kit gets the league kit
 	s.audit(r, "approve", "application", id, map[string]any{"team_id": teamID, "players": created, "moved": moved})
 	if in.Notify {
 		s.notifyRep(a, "United MFL: «"+a.Team.Name+"» jamoasi arizasi tasdiqlandi!")

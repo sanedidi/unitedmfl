@@ -155,9 +155,18 @@ func (s *Server) saveRaw(data []byte, prefix, ext string) (string, error) {
 	return s.Cfg.PublicBaseURL + "/uploads/images/" + name, nil
 }
 
+var errLeagueKit = httpx.NewError(http.StatusConflict, "league_kit", "Jamoa liga formasida — etalon avtomatik yig‘iladi. O‘z formasini yuklang yoki AI-servis → Liga formasi")
+
+// kitIsLeague: the team's master comes from the league kit and is not edited here.
+func (s *Server) kitIsLeague(ctx context.Context, team int64) bool {
+	var league bool
+	_ = s.DB.QueryRowContext(ctx, `SELECT kit_league AND kit_url='' FROM teams WHERE id=$1`, team).Scan(&league)
+	return league
+}
+
 // kitResetStrict forgets passport and master: they belong to the previous kit photo.
 func (s *Server) kitResetStrict(ctx context.Context, team int64) {
-	_, _ = s.DB.ExecContext(ctx, `UPDATE teams SET kit_upright_url='', kit_passport=NULL, kit_passport_status='', kit_passport_error='',
+	_, _ = s.DB.ExecContext(ctx, `UPDATE teams SET kit_upright_url='', kit_passport=NULL, kit_passport_status='', kit_passport_error='', kit_league=false,
 		kit_etalon_url='', kit_etalon_alpha_url='', kit_etalon_zone=NULL, kit_etalon_status='', kit_etalon_error='', kit_etalon_meta=NULL WHERE id=$1`, team)
 }
 
@@ -404,6 +413,10 @@ func (s *Server) kitPassportHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	if s.kitIsLeague(r.Context(), id) {
+		httpx.Fail(w, r, errLeagueKit)
+		return
+	}
 	if s.Cfg.AIServiceURL == "" {
 		httpx.Fail(w, r, errAIOff)
 		return
@@ -424,6 +437,10 @@ func (s *Server) kitElementHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "id")
 	if err != nil {
 		httpx.Fail(w, r, err)
+		return
+	}
+	if s.kitIsLeague(r.Context(), id) {
+		httpx.Fail(w, r, errLeagueKit)
 		return
 	}
 	el, err := idParam(r, "el")
@@ -501,6 +518,10 @@ func (s *Server) kitEtalonAction(action string) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
+		if s.kitIsLeague(ctx, id) {
+			httpx.Fail(w, r, errLeagueKit)
+			return
+		}
 		switch action {
 		case "start":
 			if s.Cfg.AIServiceURL == "" {

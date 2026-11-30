@@ -525,3 +525,18 @@ func posterize(img *image.NRGBA, bits uint) *image.NRGBA {
 	}
 	return out
 }
+
+// Emblem returns the logo fitted into a transparent box×box square, centred,
+// without a margin — for putting the team emblem onto a kit master. With cut
+// a plain background is removed first (as for a sticker).
+func Emblem(img image.Image, box int, cut bool) (*image.NRGBA, error) {
+	src := toNRGBA(img)
+	if cut {
+		src = RemoveBackground(src)
+	}
+	r, ok := contentBounds(src)
+	if !ok {
+		return nil, ErrEmpty
+	}
+	return fit(crop(src, r), box, box), nil
+}

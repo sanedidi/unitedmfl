@@ -5,6 +5,12 @@ package httpx
 // ruMessages: Uzbek API message (or fmt format) → Russian. Format verbs keep
 // their order unless written as %[n]d.
 var ruMessages = map[string]string{
+	"Jamoa liga formasida — etalon avtomatik yig‘iladi. O‘z formasini yuklang yoki AI-servis → Liga formasi": "Команда в форме лиги — эталон собирается автоматически. Загрузите свою форму или откройте AI-сервис → Форма лиги",
+	"Avval shablonni tasdiqlang": "Сначала утвердите шаблон",
+	"Gerb ramkasi rasm ichida bo‘lsin (%d×%d)": "Рамка герба должна быть внутри изображения (%d×%d)",
+	"Namuna uchun o‘z formasi va tasdiqlangan etaloni bor jamoani tanlang": "Для образца выберите команду со своей формой и утверждённым эталоном",
+	"Avval namuna jamoani tanlang (yoki shablon hozir tayyorlanmoqda)": "Сначала выберите команду-образец (или шаблон уже готовится)",
+	"Tasdiqlash uchun tayyor shablon yo‘q": "Нет готового шаблона для утверждения",
 	"Jamoada faol o‘yinchi yo‘q": "В команде нет активных игроков",
 	" endi bu jamoada emas — sahifani yangilang": " больше не в этой команде — обновите страницу",
 	" endi shtabda emas — sahifani yangilang": " больше не в штабе — обновите страницу",

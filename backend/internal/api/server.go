@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -36,6 +37,7 @@ type Server struct {
 	kit            *kitWorker
 	stk            *stickerSvc // Telegram stickers from team logos
 	wb             *wbSvc      // Wildberries store
+	leagueMu       sync.Mutex  // one league kit pass at a time
 
 	// team self-registration
 	sms              sms.Sender
@@ -147,6 +149,7 @@ func (s *Server) Routes() http.Handler {
 			r.With(s.can(auth.PermDashboard)).Get("/visitors/online", s.visitorsOnline)
 			r.With(s.can(auth.PermUploads)).Post("/uploads", s.uploadImage)
 			s.mountAI(r) // any signed-in user may generate; connections and settings need PermAI
+			s.mountLeagueKit(r)
 
 			r.Group(func(r chi.Router) {
 				r.Use(s.can(auth.PermMatchesRead))
