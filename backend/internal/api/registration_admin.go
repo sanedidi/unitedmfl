@@ -32,6 +32,8 @@ func (s *Server) mountRegistrationAdmin(r chi.Router) {
 	h := s.crud(regLinksRes)
 	// the team page shows what came from the form: a part of the team, so «teams»
 	r.With(s.canEdit(auth.PermTeams)).Get("/teams/{id}/application", s.teamApplication)
+	// all player photos named after the players + a names list, one zip
+	r.With(s.canEdit(auth.PermTeams)).Get("/teams/{id}/photos.zip", s.teamPhotos)
 	r.With(s.can(auth.Key(auth.PermApplications, auth.ActCreate))).Post("/registration/links", h.create)
 	r.With(s.can(auth.Key(auth.PermApplications, auth.ActDelete))).Delete("/registration/links/{id}", s.deleteLink)
 	// drafts and rejected applications may be removed with the edit right (canDeleteApp)

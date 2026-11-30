@@ -5,6 +5,7 @@ package httpx
 // ruMessages: Uzbek API message (or fmt format) → Russian. Format verbs keep
 // their order unless written as %[n]d.
 var ruMessages = map[string]string{
+	"Jamoada faol o‘yinchi yo‘q": "В команде нет активных игроков",
 	" endi bu jamoada emas — sahifani yangilang": " больше не в этой команде — обновите страницу",
 	" endi shtabda emas — sahifani yangilang": " больше не в штабе — обновите страницу",
 	" kabinetida qaytaring — chiptalar bekor qilindi, o‘rinlar sotuvga qaytdi": " верните в кабинете — билеты аннулированы, места вернулись в продажу",

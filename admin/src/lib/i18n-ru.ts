@@ -1,5 +1,8 @@
 /* Russian UI strings. Key = Uzbek source text (see i18n.ts). Generated; edit freely. */
 export const ru: Record<string, string> = {
+  "ZIP: {0} ta rasm (fayl nomi — raqam va ism) va ismlar ro‘yxati.": "ZIP: {0} фото (имя файла — номер и ФИО) и список имён.",
+  "Rasmlar va ro‘yxatni yuklab olish": "Скачать фото и список",
+  "Tayyorlanmoqda…": "Готовится…",
   " (Dashboard yopiq)": " (Dashboard закрыт)",
   " (har xil)": " (разные)",
   " (min 512)": " (мин. 512)",

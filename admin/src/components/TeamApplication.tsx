@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { api, blobUrl, type Page } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -83,13 +84,32 @@ export function TeamApplicationCard({ teamId, team }: { teamId: number; team: Re
   );
 }
 
-/** Squad counters on the team page: players, media persons and staff. */
-export function TeamRosterCard({ teamId, version }: { teamId: number; version: number }) {
+/** Squad counters on the team page: players, media persons and staff, and the photos zip. */
+export function TeamRosterCard({ teamId, team, version }: { teamId: number; team?: Record<string, any> | null; version: number }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   const players = useLoad(() => api.get<Page<Player>>(`/admin/players?team_id=${teamId}&limit=200`).then((p) => p.items).catch(() => null), [teamId, version]);
   const staff = useLoad(() => api.get<Page<unknown>>(`/admin/team-staff?team_id=${teamId}&limit=100`).then((p) => p.items.length).catch(() => null), [teamId, version]);
   if (!players.data) return null;
   const active = players.data.filter((p) => p.is_active);
   const media = active.filter((p) => p.is_media).length;
+  const withPhoto = active.filter((p) => p.photo_url).length;
+  // every active player's photo named «10 - Name», approved kit photos apart, and the names list — one zip
+  async function download() {
+    setBusy(true);
+    try {
+      const u = await blobUrl(`/admin/teams/${teamId}/photos.zip`);
+      const el = document.createElement("a");
+      el.href = u;
+      el.download = `${tx("Rasmlar")}-${String(team?.short_name || team?.name || teamId).replace(/[\\/:*?"<>|]+/g, " ").trim()}.zip`;
+      el.click();
+      setTimeout(() => URL.revokeObjectURL(u), 60_000);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : tx("Yuklab bo‘lmadi"), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="card">
       <div className="card-head"><h3>{tx("Tarkib")}</h3></div>
@@ -98,6 +118,12 @@ export function TeamRosterCard({ teamId, version }: { teamId: number; version: n
         <div><span>{tx("Media shaxslar")}</span><span>{tx("{0} ta", media)}</span></div>
         <div><span>{tx("Shtab")}</span><span>{staff.data == null ? "—" : tx("{0} kishi", staff.data)}</span></div>
       </div>
+      {active.length > 0 && (
+        <div className="card-pad stack" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-block" onClick={download} disabled={busy}><I.download size={16} />{" "}{busy ? tx("Tayyorlanmoqda…") : tx("Rasmlar va ro‘yxatni yuklab olish")}</button>
+          <span className="muted small">{tx("ZIP: {0} ta rasm (fayl nomi — raqam va ism) va ismlar ro‘yxati.", withPhoto)}</span>
+        </div>
+      )}
     </div>
   );
 }
