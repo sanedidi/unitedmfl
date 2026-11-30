@@ -1560,3 +1560,6 @@ button.mr-empty-add:hover { border-color: var(--n-900); border-style: dashed; co
 .kpp-help { display: flex; flex-direction: column; gap: 2px; }
 .var-chip.req { background: var(--lime-50); color: var(--lime-800); }
 @media (max-width: 720px) { .kpp-head { flex-wrap: wrap; } .kpp-head .kpp-key { order: 9; width: 100%; } }
+
+/* team page: «Ariza ma’lumotlari» */
+.caps-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }

@@ -187,9 +187,10 @@ func TestTeamRegistration(t *testing.T) {
 		{FirstName: "Tursun" + sfx, LastName: "Qodir", JerseyName: "QODIR", BirthDate: "2000-01-01", Number: "1", KitSize: "L", Role: "player"},
 		{FirstName: "Blogger", LastName: "Media", JerseyName: "BLOG", BirthDate: "1999-05-05", Number: "99", KitSize: "S", Role: "media", Medical: &roster.File{File: "../../etc/passwd"}},
 	}
-	team := map[string]any{"name": "Reg FC " + sfx, "short_name": "rgf", "colors": []string{"#1d4ed8", "red", "#ffffff"}, "crest_url": logo.URL, "crest_w": 256, "crest_h": 256, "instagram": "@regfc"}
-	if c := pub("PUT", base, map[string]any{"team": team, "rep": map[string]any{"name": "Jasur", "phone": "+998 90 123 45 67", "telegram": "@jasur", "role": "captain", "authorized": true},
-		"players": players, "staff": []roster.Staff{{FirstName: "Jan", LastName: "Safarov", Role: "head_coach", KitSize: "L"}}}, &v); c != 200 {
+	team := map[string]any{"name": "Reg FC " + sfx, "short_name": "rgf", "colors": []string{"#1d4ed8", "red", "#ffffff"}, "crest_url": logo.URL, "crest_w": 256, "crest_h": 256, "instagram": "@regfc",
+		"city": "Angren", "about": "Do‘stlar jamoasi"}
+	if c := pub("PUT", base, map[string]any{"team": team, "rep": map[string]any{"name": "Jasur", "phone": "+998 90 123 45 67", "telegram": "@jasur", "role": "manager", "email": "jasur@example.com", "authorized": true},
+		"players": players, "staff": []roster.Staff{{FirstName: "Jan", LastName: "Safarov", Role: "head_coach", KitSize: "L", Phone: "+998 91 000 11 22"}}}, &v); c != 200 {
 		t.Fatalf("save: %d", c)
 	}
 	if v.Team.ShortName != "RGF" || len(v.Team.Colors) != 2 || v.Players[0].JerseyName != "ALI" || v.Players[0].BirthDate != "2001-07-20" || v.Players[0].KitSize != "M" || v.Players[2].Medical != nil {
@@ -328,6 +329,36 @@ func TestTeamRegistration(t *testing.T) {
 	conn.QueryRow(`SELECT team_id FROM players WHERE id = $1`, oldPlayer).Scan(&moved)
 	if cnt != 3 || media != 1 || staff != 1 || short != "RGF" || crest != logo.URL || moved != teamID || res["players_moved"].(float64) != 1 {
 		t.Fatalf("created: players %d media %d staff %d short %s moved %d %+v", cnt, media, staff, short, moved, res)
+	}
+	// the rest of the form reaches the team too
+	var city, about, mName, mPhone, mRole, mEmail, staffPhone string
+	conn.QueryRow(`SELECT city, about, manager_name, manager_phone, manager_role, manager_email FROM teams WHERE id = $1`, teamID).Scan(&city, &about, &mName, &mPhone, &mRole, &mEmail)
+	conn.QueryRow(`SELECT phone FROM team_staff WHERE team_id = $1`, teamID).Scan(&staffPhone)
+	if city != "Angren" || about != "Do‘stlar jamoasi" || mName != "Jasur" || mPhone != "998901234567" || mRole != "manager" || mEmail != "jasur@example.com" || staffPhone != "+998 91 000 11 22" {
+		t.Fatalf("form data: city %q about %q manager %q %q %q %q staff phone %q", city, about, mName, mPhone, mRole, mEmail, staffPhone)
+	}
+	// the team page reads the application it was created from
+	var ta struct {
+		Application *struct {
+			Number        string `json:"number"`
+			PhoneVerified bool   `json:"phone_verified"`
+			Rep           struct {
+				Role  string `json:"role"`
+				Email string `json:"email"`
+			} `json:"rep"`
+			Consents struct {
+				Rules bool `json:"rules"`
+			} `json:"consents"`
+		} `json:"application"`
+	}
+	if c := admin("GET", fmt.Sprintf("/api/v1/admin/teams/%d/application", teamID), nil, &ta); c != 200 || ta.Application == nil ||
+		ta.Application.Number != fmt.Sprintf("UMF-%04d", appID) || !ta.Application.PhoneVerified || ta.Application.Rep.Role != "manager" ||
+		ta.Application.Rep.Email != "jasur@example.com" || !ta.Application.Consents.Rules {
+		t.Fatalf("team application: %d %+v", c, ta.Application)
+	}
+	ta.Application = nil
+	if c := admin("GET", fmt.Sprintf("/api/v1/admin/teams/%d/application", oldTeam), nil, &ta); c != 200 || ta.Application != nil {
+		t.Fatalf("team without application: %d %+v", c, ta.Application)
 	}
 	var movedNumber string
 	conn.QueryRow(`SELECT number FROM players WHERE id = $1`, oldPlayer).Scan(&movedNumber)

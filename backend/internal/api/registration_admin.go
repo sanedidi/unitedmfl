@@ -30,6 +30,8 @@ import (
 func (s *Server) mountRegistrationAdmin(r chi.Router) {
 	s.mountTeamCabinetAdmin(r)
 	h := s.crud(regLinksRes)
+	// the team page shows what came from the form: a part of the team, so «teams»
+	r.With(s.canEdit(auth.PermTeams)).Get("/teams/{id}/application", s.teamApplication)
 	r.With(s.can(auth.Key(auth.PermApplications, auth.ActCreate))).Post("/registration/links", h.create)
 	r.With(s.can(auth.Key(auth.PermApplications, auth.ActDelete))).Delete("/registration/links/{id}", s.deleteLink)
 	// drafts and rejected applications may be removed with the edit right (canDeleteApp)
@@ -942,10 +944,15 @@ func (s *Server) approveApplication(w http.ResponseWriter, r *http.Request) {
 		}
 		slug = teamSlug(a.Team.Name) + "-" + strconv.Itoa(i)
 	}
+	// the representative becomes the team's manager: the media bot links by
+	// this phone, so it is stored normalized (an unparsable one is left out)
+	managerPhone, _ := auth.NormalizePhone(a.Rep.Phone)
 	var teamID int64
-	if err := tx.QueryRowContext(ctx, `INSERT INTO teams (slug, name, short_name, crest_url, colors, leader, instagram, telegram, is_active, group_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9) RETURNING id`,
-		slug, a.Team.Name, a.Team.ShortName, a.Team.CrestURL, pq.Array(a.Team.Colors), a.Rep.Name, a.Team.Instagram, a.Rep.Telegram, in.GroupID).Scan(&teamID); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO teams (slug, name, short_name, crest_url, colors, leader, instagram, telegram, is_active, group_id,
+			city, about, manager_name, manager_phone, manager_role, manager_email)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+		slug, a.Team.Name, a.Team.ShortName, a.Team.CrestURL, pq.Array(a.Team.Colors), a.Rep.Name, a.Team.Instagram, a.Rep.Telegram, in.GroupID,
+		a.Team.City, a.Team.About, clip(a.Rep.Name, 80), managerPhone, a.Rep.Role, a.Rep.Email).Scan(&teamID); err != nil {
 		httpx.Fail(w, r, dbError(err))
 		return
 	}
@@ -991,8 +998,8 @@ func (s *Server) approveApplication(w http.ResponseWriter, r *http.Request) {
 		if st.BirthDate != "" {
 			birth = st.BirthDate
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO team_staff (team_id, full_name, role, birth_date, kit_size, ord) VALUES ($1, $2, $3, $4, $5, $6)`,
-			teamID, st.FullName(), st.Role, birth, st.KitSize, i+1); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO team_staff (team_id, full_name, role, birth_date, kit_size, ord, phone) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			teamID, st.FullName(), st.Role, birth, st.KitSize, i+1, st.Phone); err != nil {
 			httpx.Fail(w, r, dbError(err))
 			return
 		}
@@ -1077,4 +1084,35 @@ func teamSlug(name string) string {
 		out = "jamoa"
 	}
 	return out
+}
+
+// teamApplication is the approved application a team was created from, for the
+// «Ariza ma’lumotlari» card on the team page: who sent it, when it was decided
+// and the consents. {"application": null} for a team made by hand.
+func (s *Server) teamApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	ctx := r.Context()
+	a, err := scanApp(s.DB.QueryRowContext(ctx, appSelect+` WHERE team_id = $1 AND status = 'approved'
+		ORDER BY decided_at DESC NULLS LAST, id DESC LIMIT 1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		httpx.JSON(w, 200, map[string]any{"application": nil})
+		return
+	}
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	var decidedBy string
+	_ = s.DB.QueryRowContext(ctx, `SELECT coalesce(u.name, '') FROM team_applications a JOIN users u ON u.id = a.decided_by WHERE a.id = $1`, a.ID).Scan(&decidedBy)
+	httpx.JSON(w, 200, map[string]any{"application": map[string]any{
+		"id": a.ID, "number": a.number(), "status": a.Status,
+		"submitted_at": a.SubmittedAt, "decided_at": a.DecidedAt, "decided_by": decidedBy,
+		"phone_verified": a.PhoneVerifiedAt != nil,
+		"rep":            a.Rep, "consents": a.Consents,
+		"players":        len(a.Players), "staff": len(a.Staff),
+	}})
 }

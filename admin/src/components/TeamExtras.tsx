@@ -6,7 +6,7 @@ import { I } from "./Icons";
 import { Badge, useConfirm, useToast } from "./ui";
 
 import { tx } from "@/lib/i18n";
-export type Staff = { id: number; team_id: number; full_name: string; role: string; photo_url: string; show_on_site: boolean; ord: number };
+export type Staff = { id: number; team_id: number; full_name: string; role: string; photo_url: string; show_on_site: boolean; ord: number; phone?: string };
 
 export const STAFF_ROLE: Record<string, string> = {
   head_coach: tx("Bosh murabbiy"), assistant: tx("Murabbiy yordamchisi"), gk_coach: tx("Darvozabonlar murabbiyi"),
@@ -61,10 +61,12 @@ function StaffEditor({ teamId }: { teamId: number }) {
           <StaffPhoto s={s} onChange={(url) => patch(s, { photo_url: url })} />
           <div className="grow" style={{ minWidth: 0 }}>
             <input className="input input-sm" defaultValue={s.full_name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== s.full_name && patch(s, { full_name: e.target.value.trim() })} />
-            <div className="row" style={{ marginTop: 6, gap: 8 }}>
+            <div className="row" style={{ marginTop: 6, gap: 8, flexWrap: "wrap" }}>
               <select className="input input-sm" value={s.role} onChange={(e) => patch(s, { role: e.target.value })} style={{ width: "auto" }}>
                 {Object.entries(STAFF_ROLE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
+              <input className="input input-sm" type="tel" defaultValue={s.phone || ""} placeholder={tx("Telefon")} aria-label={tx("Telefon")} style={{ width: 170 }}
+                onBlur={(e) => e.target.value.trim() !== (s.phone || "") && patch(s, { phone: e.target.value.trim() })} />
               <label className="row small" style={{ gap: 4 }}><input type="checkbox" checked={s.show_on_site} onChange={(e) => patch(s, { show_on_site: e.target.checked })} />{" "}{tx("Saytda")}</label>
             </div>
           </div>

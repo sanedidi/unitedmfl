@@ -6,6 +6,7 @@ import { fmtDate, fmtDateTime, POSITIONS } from "@/lib/format";
 import type { Player, Team } from "@/lib/types";
 import { SITE_URL } from "@/components/Layout";
 import { TeamExtras } from "@/components/TeamExtras";
+import { TeamApplicationCard, TeamRosterCard } from "@/components/TeamApplication";
 import { TeamStickerCard } from "@/pages/Stickers";
 import { PlayerPhotoCard, TeamKitSection } from "@/components/Kit";
 import { groupTitle, TeamGroupCard } from "@/pages/Groups";
@@ -25,13 +26,15 @@ export function TeamsPage() {
     { name: "is_active", label: tx("Faol"), type: "bool", side: true },
     { name: "crest_url", label: tx("Emblema"), type: "image", side: true },
     { name: "colors", label: tx("Ranglar"), type: "colors", hint: "#E5383B, #FFFFFF" },
+    { name: "city", label: tx("Shahar"), hint: tx("ro‘yxatdan o‘tish anketasidan") },
     { name: "leader", label: tx("Sardor / yetakchi") },
     { name: "instagram", label: "Instagram", type: "url" },
     { name: "telegram", label: "Telegram", type: "url" },
+    { name: "about", label: tx("Jamoa haqida"), type: "textarea", full: true, hint: tx("ro‘yxatdan o‘tish anketasidan") },
     { name: "kit_url", label: tx("Forma"), hidden: true },
   ];
   return (
-    <CrudSection<Team & Record<string, any>> base="/teams" cards={(c) => <TeamKitSection c={c} />} sideCards={(c) => <><TeamGroupCard c={c} />{c.item?.id ? <><TeamCabinetCard teamId={c.item.id} /><TeamStickerCard teamId={c.item.id} version={c.version} /></> : null}</>} onChanged={invalidateRefs} title={tx("Jamoalar")} resource="/admin/teams" singular={tx("Jamoa")} deleteText={tx("Jamoa bilan birga uning barcha o‘yinchilari, media shaxslari va murabbiylari ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.")} searchable fields={fields} defaults={{ is_active: true, group_id: null }}
+    <CrudSection<Team & Record<string, any>> base="/teams" cards={(c) => <>{c.item?.id ? <TeamApplicationCard teamId={c.item.id} team={c.item} /> : null}<TeamKitSection c={c} /></>} sideCards={(c) => <><TeamGroupCard c={c} />{c.item?.id ? <><TeamCabinetCard teamId={c.item.id} /><TeamRosterCard teamId={c.item.id} version={c.version} /><TeamStickerCard teamId={c.item.id} version={c.version} /></> : null}</>} onChanged={invalidateRefs} title={tx("Jamoalar")} resource="/admin/teams" singular={tx("Jamoa")} deleteText={tx("Jamoa bilan birga uning barcha o‘yinchilari, media shaxslari va murabbiylari ham o‘chadi. Bu amalni qaytarib bo‘lmaydi.")} searchable fields={fields} defaults={{ is_active: true, group_id: null }}
       filters={[{ param: "group_id", label: tx("Guruh"), options: groups.map((g) => ({ value: String(g.id), label: groupTitle(g) })) }]}
       columns={[
         { label: tx("Jamoa"), render: (t) => <span className="row"><Crest team={t} /> <b>{t.name}</b></span> },

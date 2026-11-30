@@ -513,7 +513,8 @@ var teamsRes = &resource{table: "teams", entity: "team", touch: true, order: "gr
 	search: []string{"name", "slug"}, filters: map[string]string{"group": "group_label", "group_id": "group_id", "active": "is_active"},
 	fields: map[string]field{"slug": slugF, "name": reqTxt(80), "short_name": txt(8), "group_id": optInt,
 		"crest_url": txt(500), "colors": textList, "leader": txt(120), "instagram": txt(200), "telegram": txt(200), "is_active": boolean,
-		"kit_url": txt(500), "kit_description": txt(2000), "kit_has_number": boolean, "kit_number_style": txt(300)},
+		"kit_url": txt(500), "kit_description": txt(2000), "kit_has_number": boolean, "kit_number_style": txt(300),
+		"city": txt(80), "about": txt(500), "manager_role": enum("", "captain", "manager", "coach", "other"), "manager_email": txt(120)},
 	afterWrite: func(s *Server, id int64, old, cur map[string]any) {
 		teamKitChanged(s, id, old, cur)
 		teamStickerChanged(s)
