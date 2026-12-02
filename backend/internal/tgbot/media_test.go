@@ -370,6 +370,46 @@ func TestMediaBot(t *testing.T) {
 		t.Fatalf("observer stays in Uzbek: %v", texts)
 	}
 
+	// --- a team without tasks: a bare link is taken as a post without a task ---
+	free := team("Free FC", "@freefc")
+	defer conn.ExecContext(ctx, `DELETE FROM teams WHERE id = $1`, free)
+	must(`UPDATE teams SET manager_name = 'Ali', manager_phone = '998971110000' WHERE id = $1`, free)
+	const freeTG, freeChat = 704, 7004
+	if texts, _ = sentTo(msg(freeTG, freeChat, "", &tgContact{PhoneNumber: "998971110000", UserID: freeTG}), freeChat); !has(texts, "Media reja hali tuzilmagan") {
+		t.Fatalf("free team welcome: %v", texts)
+	}
+	texts, _ = sentTo(msg(freeTG, freeChat, "https://www.instagram.com/freefc/p/FreePost01/", nil), freeChat)
+	if !has(texts, "topshiriqsiz post") || !has(texts, "✓ Akkaunt @freefc") {
+		t.Fatalf("free link: %v", texts)
+	}
+	dc = deliver()
+	if texts, _ = sentTo(dc, modChat); !has(texts, "Пост без задания: Free FC") || !has(texts, "instagram.com/p/FreePost01/") {
+		t.Fatalf("free link to moderators: %v", texts)
+	}
+	silent("a free link", dc)
+	if texts, _ = sentTo(msg(freeTG, freeChat, "instagram.com/p/FreePost01/", nil), freeChat); !has(texts, "allaqachon qabul qilingan") {
+		t.Fatalf("free link twice: %v", texts)
+	}
+	var freeLinks int
+	_ = conn.QueryRowContext(ctx, `SELECT count(*) FROM media_free_links WHERE team_id = $1`, free).Scan(&freeLinks)
+	if freeLinks != 1 {
+		t.Fatalf("free links stored: %d", freeLinks)
+	}
+
+	// --- the same team with one task: the link waits for the task to be picked ---
+	must(`UPDATE media_plans SET team_ids = team_ids || $2::bigint WHERE id = $1`, planID, free)
+	added, err := media.AddTasks(ctx, conn, planID, []int64{free}, media.TaskInput{Title: "Maxsus post", DueDate: "2026-11-30"}, "test", false, clock)
+	if err != nil || len(added) != 1 {
+		t.Fatalf("add task: %v %v", added, err)
+	}
+	texts, kbs = sentTo(msg(freeTG, freeChat, "https://www.instagram.com/freefc/reel/FreeReel02/", nil), freeChat)
+	if !has(texts, "Topshiriqni tanlang") || has(texts, "Qabul qilindi") || strings.Count(strings.Join(kbs, ""), "QS:") != 1 || !has(kbs, fmt.Sprintf("QS:%d", added[0].ID)) {
+		t.Fatalf("one task must be picked: %v %v", texts, kbs)
+	}
+	if texts, _ = sentTo(cb(freeTG, freeChat, fmt.Sprintf("QS:%d", added[0].ID)), freeChat); !has(texts, "Qabul qilindi:</b> Maxsus post") {
+		t.Fatalf("picked the only task: %v", texts)
+	}
+
 	// --- the admin changes the manager's phone: the old link stops working ---
 	must(`UPDATE teams SET manager_phone = '998900000000' WHERE id = $1`, pxi)
 	if a := answers(cb(mgrTG, mgrChat, "QP")); !strings.Contains(a, "Нет доступа") {

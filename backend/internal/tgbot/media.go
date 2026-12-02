@@ -419,8 +419,9 @@ func managerName(u *tgUser) string {
 	return n + " (bot)"
 }
 
-// linkWithoutTask: the manager sent a link without pressing a task button. One
-// open task due today or earlier takes it; several — the manager picks.
+// linkWithoutTask: the manager sent a link without pressing a task button.
+// With open tasks (late, today's or coming) the manager picks the task — even
+// when there is only one; with none the link is taken as a post without a task.
 func (b *Bot) linkWithoutTask(ctx context.Context, m *tgMessage, s *session, teams []managerTeam) {
 	now := b.now()
 	ids := make([]int64, len(teams))
@@ -431,28 +432,55 @@ func (b *Bot) linkWithoutTask(ctx context.Context, m *tgMessage, s *session, tea
 		AND p.final_date >= $2::date - 14 ORDER BY t.due_date DESC, t.ord LIMIT 6`, now, int64List(ids), media.Today(now))
 	if err != nil {
 		slog.Error("media: open tasks", "err", err)
+		b.sendText(ctx, m.Chat.ID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 		return
 	}
-	if len(open) == 0 {
+	if len(open) < 6 {
 		next, err := media.Tasks(ctx, b.db, `t.team_id = ANY($1::bigint[]) AND t.status IN ('todo','returned') AND t.due_date > $2::date
-			ORDER BY t.due_date, t.ord LIMIT 1`, now, int64List(ids), media.Today(now))
+			ORDER BY t.due_date, t.ord LIMIT $3`, now, int64List(ids), media.Today(now), 6-len(open))
 		if err == nil {
-			open = next
+			open = append(open, next...)
 		}
 	}
-	switch len(open) {
-	case 0:
-		b.sendText(ctx, m.Chat.ID, tr(ctx, "Ochiq topshiriq yo‘q — hammasi bajarilgan yoki yuborilgan. /reja"), nil)
-	case 1:
-		s.await = &awaiting{kind: "link", taskID: open[0].ID}
-		b.answerAwait(ctx, m, s, teams, nil)
-	default:
-		s.pendingLink = strings.TrimSpace(m.Text)
-		rows := [][]button{}
-		for _, t := range open {
-			rows = append(rows, []button{{Text: fmt.Sprintf("%s · %s", media.ShortDay(t.DueDate), t.Label), Data: fmt.Sprintf("QS:%d", t.ID)}})
+	s.pendingLink = strings.TrimSpace(m.Text)
+	if len(open) == 0 {
+		if len(teams) == 1 {
+			b.submitFree(ctx, m.Chat.ID, s, teams[0].TeamID, managerName(m.From))
+			return
 		}
-		_, _ = b.tg.send(ctx, m.Chat.ID, tr(ctx, "Bu havola qaysi topshiriq uchun?"), &inlineKeyboard{Rows: rows})
+		rows := [][]button{}
+		for _, t := range teams {
+			rows = append(rows, []button{{Text: t.Name, Data: fmt.Sprintf("QT:%d", t.TeamID)}})
+		}
+		_, _ = b.tg.send(ctx, m.Chat.ID, tr(ctx, "Bu havola qaysi jamoa uchun?"), &inlineKeyboard{Rows: rows})
+		return
+	}
+	rows := [][]button{}
+	for _, t := range open {
+		label := fmt.Sprintf("%s · %s", media.ShortDay(t.DueDate), t.Label)
+		if len(teams) > 1 {
+			label = t.TeamName + " · " + label
+		}
+		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("QS:%d", t.ID)}})
+	}
+	_, _ = b.tg.send(ctx, m.Chat.ID, tr(ctx, "Bu havola qaysi topshiriq uchun? Topshiriqni tanlang:"), &inlineKeyboard{Rows: rows})
+}
+
+// submitFree takes the pending link as a post without a task.
+func (b *Bot) submitFree(ctx context.Context, chatID int64, s *session, teamID int64, by string) {
+	link := s.pendingLink
+	s.pendingLink = ""
+	f, err := media.SubmitFree(ctx, b.db, teamID, link, by)
+	switch {
+	case errors.Is(err, media.ErrDuplicate):
+		b.sendText(ctx, chatID, tr(ctx, "Bu havola allaqachon qabul qilingan ✅"), nil)
+	case errors.Is(err, media.ErrNoLink):
+		b.sendText(ctx, chatID, tr(ctx, "Bu Instagram havolasiga o‘xshamaydi. Post yoki Reels havolasini yuboring: instagram.com/p/… yoki instagram.com/reel/…"), nil)
+	case err != nil:
+		slog.Error("media: free link", "err", err)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
+	default:
+		b.sendText(ctx, chatID, media.FreeReceivedText(langOf(ctx), f), nil)
 	}
 }
 
@@ -605,6 +633,23 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 	if parts[0] == "QP" {
 		answer("", false)
 		b.showManagerPlan(ctx, chatID, teams)
+		return
+	}
+	if parts[0] == "QT" { // a link without a task: the team it is for
+		owns := false
+		for _, mt := range teams {
+			owns = owns || mt.TeamID == id
+		}
+		if !owns {
+			answer("⛔ Ruxsat yo‘q", true)
+			return
+		}
+		if s.pendingLink == "" {
+			answer("Havolani qayta yuboring", true)
+			return
+		}
+		answer("", false)
+		b.submitFree(ctx, chatID, s, id, managerName(&q.From))
 		return
 	}
 	if parts[0] == "QF" { // all briefs of the team

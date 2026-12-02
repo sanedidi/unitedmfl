@@ -139,11 +139,9 @@ var ru = map[string]string{
 	"📊 Hisobot":                  "📊 Отчёт",
 	"Topshiriq topilmadi. /reja": "Задание не найдено. /reja",
 	"Bu Instagram havolasiga o‘xshamaydi. Post yoki Reels havolasini yuboring: instagram.com/p/… yoki instagram.com/reel/…": "Это не похоже на ссылку Instagram. Отправьте ссылку на пост или Reels: instagram.com/p/… или instagram.com/reel/…",
-	"Bu topshiriq allaqachon tasdiqlangan ✅":                                                              "Это задание уже подтверждено ✅",
-	"Rahmat, adminga yetkazildi.":                                                                         "Спасибо, передано администратору.",
-	"↩️ Qaytarildi — menejerga yuborildi.":                                                                "↩️ Возвращено — отправлено менеджеру.",
-	"Ochiq topshiriq yo‘q — hammasi bajarilgan yoki yuborilgan. /reja":                                    "Открытых заданий нет — всё выполнено или отправлено. /reja",
-	"Bu havola qaysi topshiriq uchun?":                                                                    "Для какого задания эта ссылка?",
+	"Bu topshiriq allaqachon tasdiqlangan ✅": "Это задание уже подтверждено ✅",
+	"Rahmat, adminga yetkazildi.":            "Спасибо, передано администратору.",
+	"↩️ Qaytarildi — menejerga yuborildi.":   "↩️ Возвращено — отправлено менеджеру.",
 	"📋 <b>%s</b>\n\nMedia reja hali tuzilmagan. Reja tuzilgach, har bir topshiriqni shu yerga yuboraman.": "📋 <b>%s</b>\n\nМедиаплан ещё не составлен. Когда план будет готов, я буду присылать сюда каждое задание.",
 	"🔗 Havola: ": "🔗 Ссылка: ",
 	"📄 Brieflar": "📄 Брифы",
@@ -219,6 +217,14 @@ var ru = map[string]string{
 	" — bugun":                              " — сегодня",
 	"📅 <b>Final ko‘chirildi:</b> %s → %s\n\nMedia reja yangi sanaga surildi. Yangi jadval — /reja":     "📅 <b>Финал перенесён:</b> %s → %s\n\nМедиаплан сдвинут на новую дату. Новое расписание — /reja",
 	"📋 <b>Media reja yangilandi</b>\n\nGuruh rejasi boshqa shablonga o‘tkazildi. Yangi jadval — /reja": "📋 <b>Медиаплан обновлён</b>\n\nПлан группы переведён на другой шаблон. Новое расписание — /reja",
+
+	// media: links without a task
+	"Bu havola qaysi topshiriq uchun? Topshiriqni tanlang:":                      "Для какого задания эта ссылка? Выберите задание:",
+	"Bu havola qaysi jamoa uchun?":                                               "Для какой команды эта ссылка?",
+	"Bu havola allaqachon qabul qilingan ✅":                                      "Эта ссылка уже принята ✅",
+	"✅ <b>Qabul qilindi:</b> topshiriqsiz post\n\n%s\nModeratorlarga yuborildi.": "✅ <b>Принято:</b> пост без задания\n\n%s\nОтправлено модераторам.",
+	"📎 <b>Topshiriqsiz post: %s</b>\n\n%s\n%s":                                   "📎 <b>Пост без задания: %s</b>\n\n%s\n%s",
+	"bu havola allaqachon qabul qilingan":                                        "эта ссылка уже принята",
 
 	// media: errors shown as they are
 	"bu topshiriq allaqachon tasdiqlangan":          "это задание уже подтверждено",

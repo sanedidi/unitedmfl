@@ -69,7 +69,7 @@ func TestBotTextsTranslated(t *testing.T) {
 	texts = append(texts, textGreeting, textNoAccess, textNotOwn, textAddedHint, textLoggedOut, btnMatches, btnPhone,
 		btnPlan, btnReport, mediaGreeting, mediaNoAccess,
 		"⏰ Qachon joylaysiz va nima sababdan kechikadi? Bitta xabar bilan yozing — admin ko‘radi.", "⏰ Kechikadi", "❌ Qila olmaydi",
-		media.ErrDone.Error(), media.ErrNoTask.Error(), media.ErrNoLink.Error(), media.ErrComment.Error(), media.ErrBadDay.Error(), media.ErrNotReady.Error())
+		media.ErrDone.Error(), media.ErrNoTask.Error(), media.ErrNoLink.Error(), media.ErrComment.Error(), media.ErrBadDay.Error(), media.ErrNotReady.Error(), media.ErrDuplicate.Error())
 	for _, m := range []map[string]string{statusLabel, periodLabel, eventLabel, periodDone} {
 		for _, v := range m {
 			texts = append(texts, v)

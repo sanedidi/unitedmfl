@@ -249,29 +249,11 @@ func NextTask(ctx context.Context, q Q, planID, teamID int64, now time.Time) *Ta
 // ---------- texts ----------
 
 func checksLines(l string, t *Task) string {
-	var b strings.Builder
-	switch t.Checks.Kind {
-	case "reel":
-		b.WriteString("✓ Instagram Reels\n")
-	case "story":
-		b.WriteString("✓ Instagram stories\n")
-	default:
-		b.WriteString("✓ Instagram post\n")
-	}
-	switch t.Checks.Account {
-	case "match":
-		b.WriteString(botlang.F(l, "✓ Akkaunt @%s\n", Esc(t.Checks.Handle)))
-	case "mismatch":
-		b.WriteString(botlang.F(l, "⚠️ Akkaunt @%s — jamoa akkaunti @%s emas\n", Esc(t.Checks.Handle), Esc(t.Checks.Team)))
-	default:
-		b.WriteString(botlang.T(l, "• Akkaunt havolada ko‘rinmaydi — moderator tekshiradi\n"))
-	}
+	s := linkLines(l, t.Checks)
 	if t.Checks.OnTime {
-		b.WriteString(botlang.T(l, "✓ Muddatda"))
-	} else {
-		b.WriteString(botlang.T(l, "⚠️ Muddatdan keyin"))
+		return s + botlang.T(l, "✓ Muddatda")
 	}
-	return b.String()
+	return s + botlang.T(l, "⚠️ Muddatdan keyin")
 }
 
 // ReceivedText answers the manager after a link.
