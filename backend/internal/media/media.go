@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"html"
 	"regexp"
 	"strings"
@@ -59,16 +60,16 @@ func ValidDay(s string) bool {
 	return err == nil
 }
 
-var weekdays = [...]string{"yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"}
-var months = [...]string{"", "yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"}
-
 // HumanDay: "5-dekabr, shanba".
-func HumanDay(day string) string {
+func HumanDay(day string) string { return HumanDayIn(botlang.UZ, day) }
+
+// HumanDayIn is HumanDay in a language: "5 декабря, суббота" in Russian.
+func HumanDayIn(lang, day string) string {
 	t, err := time.Parse(dayLayout, day)
 	if err != nil {
 		return day
 	}
-	return fmt.Sprintf("%d-%s, %s", t.Day(), months[t.Month()], weekdays[t.Weekday()])
+	return botlang.Day(lang, t.Day(), int(t.Month()), int(t.Weekday()))
 }
 
 // ShortDay: "05.12".

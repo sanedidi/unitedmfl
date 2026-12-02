@@ -42,6 +42,7 @@ func (b *Bot) call(ctx context.Context, op *operator, method, path string, body 
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "unitedmfl-telegram-bot")
+	req.Header.Set("X-Lang", langOf(ctx)) // API messages come back in the chat's language
 	if idemKey != "" {
 		req.Header.Set("Idempotency-Key", idemKey)
 	}

@@ -1,6 +1,7 @@
 package tgbot
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"sort"
@@ -186,16 +187,16 @@ func currentLineup(d *matchDetail, side string) (on, bench []person) {
 }
 
 // clock mirrors clockMinute() of the admin Live-pult.
-func clock(m *match, now time.Time) (minute, extra int, label string) {
+func clock(ctx context.Context, m *match, now time.Time) (minute, extra int, label string) {
 	if m.ClockStartedAt == nil {
 		base := m.ClockOffsetSec / 60
 		switch m.Period {
 		case "HT":
-			return base, 0, "Tanaffus"
+			return base, 0, tr(ctx, "Tanaffus")
 		case "PEN":
-			return 120, 0, "Penaltilar"
+			return 120, 0, tr(ctx, "Penaltilar")
 		case "FT":
-			return base, 0, "Yakunlandi"
+			return base, 0, tr(ctx, "Yakunlandi")
 		}
 		return base, 0, ""
 	}
@@ -219,13 +220,13 @@ func clock(m *match, now time.Time) (minute, extra int, label string) {
 
 func isLive(m *match) bool { return m.Status == "live" || m.Status == "halftime" }
 
-func (m *match) teamName(side string) string {
+func (m *match) teamName(ctx context.Context, side string) string {
 	t := m.Home
 	if side == "away" {
 		t = m.Away
 	}
 	if t == nil {
-		return "Aniqlanmagan"
+		return tr(ctx, "Aniqlanmagan")
 	}
 	return t.Name
 }
@@ -239,9 +240,9 @@ func score(p *int) int {
 
 var tashkent = time.FixedZone("UZT", 5*3600)
 
-func fmtKickoff(t *time.Time) string {
+func fmtKickoff(ctx context.Context, t *time.Time) string {
 	if t == nil {
-		return "sana belgilanmagan"
+		return tr(ctx, "sana belgilanmagan")
 	}
 	return t.In(tashkent).Format("02.01 15:04")
 }
@@ -303,7 +304,7 @@ func minuteLabel(min, extra int) string {
 }
 
 // eventLine renders one event, HTML-escaped.
-func eventLine(m *match, e event) string {
+func eventLine(ctx context.Context, m *match, e event) string {
 	who := e.PlayerName
 	switch {
 	case e.Type == "formation":
@@ -317,7 +318,7 @@ func eventLine(m *match, e event) string {
 	if icon == "" {
 		icon = "•"
 	}
-	return fmt.Sprintf("%s %s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, html.EscapeString(m.teamName(e.Side)), html.EscapeString(who))
+	return fmt.Sprintf("%s %s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
 }
 
 // Period transitions offered in the console (same as the admin Live-pult).

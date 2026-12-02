@@ -71,6 +71,7 @@ func TestMediaBot(t *testing.T) {
 	must(`DELETE FROM telegram_links`)
 	must(`DELETE FROM media_manager_links`)
 	must(`DELETE FROM media_moderator_links`)
+	must(`DELETE FROM tg_bot_lang`)
 	must(`DELETE FROM users WHERE email LIKE '%@media-bot.test'`)
 	must(`UPDATE media_settings SET last_report_on = NULL`)
 
@@ -184,9 +185,12 @@ func TestMediaBot(t *testing.T) {
 	if texts, _ = sentTo(msg(mgrTG, mgrChat, "/matches", nil), mgrChat); has(texts, "Faol matchlar") {
 		t.Fatalf("live menu in the media bot: %v", texts)
 	}
-	// a stranger
-	if texts, _ = sentTo(msg(999, 9999, "/start", nil), 9999); !has(texts, "United MFL Media") {
-		t.Fatalf("media greeting: %v", texts)
+	// a stranger: the language first, then the greeting in it
+	if texts, _ = sentTo(msg(999, 9999, "/start", nil), 9999); !has(texts, "Tilni tanlang") {
+		t.Fatalf("language picker: %v", texts)
+	}
+	if texts, kbs = sentTo(cb(999, 9999, "LANG:ru"), 9999); !has(texts, "Здравствуйте! Это бот <b>United MFL Media</b>") || !has(kbs, "Отправить номер телефона") {
+		t.Fatalf("media greeting in Russian: %v %v", texts, kbs)
 	}
 	// the moderator links too
 	texts, _ = sentTo(msg(modTG, modChat, "", &tgContact{PhoneNumber: "998909998877", UserID: modTG}), modChat)
@@ -345,9 +349,30 @@ func TestMediaBot(t *testing.T) {
 	}
 	silent("the report twice", dc)
 
+	// --- Russian: the manager and the moderator switch; the observer stays in Uzbek ---
+	cb(mgrTG, mgrChat, "LANG:ru")
+	cb(modTG, modChat, "LANG:ru")
+	texts, kbs = sentTo(msg(mgrTG, mgrChat, "📋 Мой план", nil), mgrChat)
+	if !has(texts, "Prime XI — Группа") || !has(texts, "Выполнено: 1 / 7") || !has(kbs, "📄 Брифы") {
+		t.Fatalf("/reja in Russian: %v %v", texts, kbs)
+	}
+	cb(mgrTG, mgrChat, fmt.Sprintf("QK:%d", chaq))
+	if texts, _ = sentTo(msg(mgrTG, mgrChat, "Ertaga joylaymiz", nil), mgrChat); !has(texts, "Спасибо, передано администратору") {
+		t.Fatalf("note in Russian: %v", texts)
+	}
+	dc = deliver()
+	if texts, _ = sentTo(dc, modChat); !has(texts, "⏰ Задержится · <b>Prime XI</b> · Группа") {
+		t.Fatalf("outbox in Russian: %v", texts)
+	}
+	silent("a manager's note", dc)
+	texts, _ = sentTo(msg(obsTG, obsChat, "/hisobot", nil), obsChat)
+	if !has(texts, "jamoalar hisoboti") {
+		t.Fatalf("observer stays in Uzbek: %v", texts)
+	}
+
 	// --- the admin changes the manager's phone: the old link stops working ---
 	must(`UPDATE teams SET manager_phone = '998900000000' WHERE id = $1`, pxi)
-	if a := answers(cb(mgrTG, mgrChat, "QP")); !strings.Contains(a, "Ruxsat yo‘q") {
+	if a := answers(cb(mgrTG, mgrChat, "QP")); !strings.Contains(a, "Нет доступа") {
 		t.Fatalf("after phone change: %s", a)
 	}
 }

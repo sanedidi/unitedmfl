@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"strings"
 	"time"
 )
@@ -93,20 +94,22 @@ func AddTasks(ctx context.Context, q Q, planID int64, teams []int64, in TaskInpu
 
 // notifyNew tells the team's manager about a task added by hand.
 func notifyNew(ctx context.Context, q Q, t *Task, now time.Time) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "🆕 <b>Yangi topshiriq:</b> %s\nSana: %s\n", Esc(t.Label), HumanDay(t.DueDate))
-	if t.Description != "" {
-		b.WriteString("\n" + Esc(t.Description) + "\n")
-	}
-	if t.WithBloggers {
-		b.WriteString("Blogerlar bilan.\n")
-	}
-	rows := [][]Button{{{Text: "📄 Brief", Data: fmt.Sprintf("QB:%d", t.ID)}, {Text: "📋 Mening rejam", Data: "QP"}}}
-	if t.DueDate <= Today(now) {
-		rows = ReminderButtons(t, "morning")
-	}
 	team := t.TeamID
-	_ = Outbox(ctx, q, &team, false, b.String(), rows)
+	_ = Outbox(ctx, q, &team, false, func(l string) (string, [][]Button) {
+		var b strings.Builder
+		b.WriteString(botlang.F(l, "🆕 <b>Yangi topshiriq:</b> %s\nSana: %s\n", Esc(t.Label), HumanDayIn(l, t.DueDate)))
+		if t.Description != "" {
+			b.WriteString("\n" + Esc(t.Description) + "\n")
+		}
+		if t.WithBloggers {
+			b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
+		}
+		rows := [][]Button{{{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}, {Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
+		if t.DueDate <= Today(now) {
+			rows = ReminderButtons(l, t, "morning")
+		}
+		return b.String(), rows
+	})
 }
 
 // UpdateTask changes the fields of a task. A template task remembers which

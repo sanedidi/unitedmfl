@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"strings"
 )
 
@@ -52,7 +53,7 @@ const reportPart = 3500
 // ReportTexts is the team report as Telegram HTML: the season's total, then a
 // block per group that has started, then the groups still ahead. It is split
 // into several messages when it grows long; no plans — no text.
-func ReportTexts(rows []TeamProgress, today string) []string {
+func ReportTexts(l string, rows []TeamProgress, today string) []string {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -64,12 +65,12 @@ func ReportTexts(rows []TeamProgress, today string) []string {
 	if total > 0 {
 		pct = done * 100 / total
 	}
-	head := fmt.Sprintf("📊 <b>Media reja — jamoalar hisoboti, %s</b>\n\nMavsum bo‘yicha: <b>%d / %d</b> bajarildi (%d%%)", ShortDay(today), done, total, pct)
+	head := botlang.F(l, "📊 <b>Media reja — jamoalar hisoboti, %s</b>\n\nMavsum bo‘yicha: <b>%d / %d</b> bajarildi (%d%%)", ShortDay(today), done, total, pct)
 	if overdue > 0 {
-		head += fmt.Sprintf("\nKechikkan: %d", overdue)
+		head += botlang.F(l, "\nKechikkan: %d", overdue)
 	}
 	if review > 0 {
-		head += fmt.Sprintf("\nTekshiruvda: %d", review)
+		head += botlang.F(l, "\nTekshiruvda: %d", review)
 	}
 
 	var blocks, ahead []string
@@ -83,11 +84,11 @@ func ReportTexts(rows []TeamProgress, today string) []string {
 		g := rows[i:j]
 		i = j
 		if !started {
-			ahead = append(ahead, fmt.Sprintf("Guruh %s (final %s)", Esc(g[0].GroupCode), ShortDay(g[0].FinalDate)))
+			ahead = append(ahead, botlang.F(l, "Guruh %s (final %s)", Esc(g[0].GroupCode), ShortDay(g[0].FinalDate)))
 			continue
 		}
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "<b>Guruh %s</b> · final %s", Esc(g[0].GroupCode), ShortDay(g[0].FinalDate))
+		sb.WriteString(botlang.F(l, "<b>Guruh %s</b> · final %s", Esc(g[0].GroupCode), ShortDay(g[0].FinalDate)))
 		for _, r := range g {
 			mark := "•"
 			switch {
@@ -98,16 +99,16 @@ func ReportTexts(rows []TeamProgress, today string) []string {
 			}
 			fmt.Fprintf(&sb, "\n%s %s — <b>%d / %d</b>", mark, Esc(r.Team), r.Done, r.Total)
 			if r.Overdue > 0 {
-				fmt.Fprintf(&sb, " · %d kechikdi", r.Overdue)
+				sb.WriteString(botlang.F(l, " · %d kechikdi", r.Overdue))
 			}
 			if r.Review > 0 {
-				fmt.Fprintf(&sb, " · %d tekshiruvda", r.Review)
+				sb.WriteString(botlang.F(l, " · %d tekshiruvda", r.Review))
 			}
 		}
 		blocks = append(blocks, sb.String())
 	}
 	if len(ahead) > 0 {
-		blocks = append(blocks, "Hali boshlanmagan: "+strings.Join(ahead, ", "))
+		blocks = append(blocks, botlang.T(l, "Hali boshlanmagan: ")+strings.Join(ahead, ", "))
 	}
 
 	parts := []string{head}

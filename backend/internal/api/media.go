@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"net/http"
 	"strings"
 	"time"
@@ -582,8 +583,10 @@ func (s *Server) mediaMove(w http.ResponseWriter, r *http.Request) {
 	if b.Notify && n > 0 {
 		for _, team := range p.TeamIDs {
 			team := team
-			_ = media.Outbox(ctx, tx, &team, false, fmt.Sprintf("📅 <b>Final ko‘chirildi:</b> %s → %s\n\nMedia reja yangi sanaga surildi. Yangi jadval — /reja", media.ShortDay(p.FinalDate), media.ShortDay(day)),
-				[][]media.Button{{{Text: "📋 Mening rejam", Data: "QP"}}})
+			_ = media.Outbox(ctx, tx, &team, false, func(l string) (string, [][]media.Button) {
+				return botlang.F(l, "📅 <b>Final ko‘chirildi:</b> %s → %s\n\nMedia reja yangi sanaga surildi. Yangi jadval — /reja", media.ShortDay(p.FinalDate), media.ShortDay(day)),
+					[][]media.Button{{{Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
+			})
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -696,7 +699,7 @@ func (s *Server) mediaRemind(w http.ResponseWriter, r *http.Request) {
 			kind = "overdue"
 		}
 		team := t.TeamID
-		if err := media.Outbox(ctx, s.DB, &team, false, media.ReminderText(t, settings, kind), media.ReminderButtons(t, kind)); err != nil {
+		if err := media.Outbox(ctx, s.DB, &team, false, media.Reminder(t, settings, kind)); err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
@@ -1224,8 +1227,10 @@ func (s *Server) mediaSwitchTemplate(w http.ResponseWriter, r *http.Request) {
 	if b.Notify {
 		for _, team := range p.TeamIDs {
 			team := team
-			_ = media.Outbox(ctx, tx, &team, false, "📋 <b>Media reja yangilandi</b>\n\nGuruh rejasi boshqa shablonga o‘tkazildi. Yangi jadval — /reja",
-				[][]media.Button{{{Text: "📋 Mening rejam", Data: "QP"}}})
+			_ = media.Outbox(ctx, tx, &team, false, func(l string) (string, [][]media.Button) {
+				return botlang.T(l, "📋 <b>Media reja yangilandi</b>\n\nGuruh rejasi boshqa shablonga o‘tkazildi. Yangi jadval — /reja"),
+					[][]media.Button{{{Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
+			})
 		}
 	}
 	if err := tx.Commit(); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"log/slog"
 	"strings"
 	"time"
@@ -24,14 +25,24 @@ func Event(ctx context.Context, q Q, planID int64, taskID *int64, kind, actor, t
 	}
 }
 
+// Msg renders an outbox message in a language ("uz" or "ru").
+type Msg func(lang string) (string, [][]Button)
+
 // Outbox asks the bot to deliver a message to a team's manager (teamID) or to
-// every moderator.
-func Outbox(ctx context.Context, q Q, teamID *int64, moderators bool, text string, rows [][]Button) error {
-	if rows == nil {
-		rows = [][]Button{}
+// every moderator. The message is stored in both languages: each chat gets the
+// one it picked.
+func Outbox(ctx context.Context, q Q, teamID *int64, moderators bool, msg Msg) error {
+	enc := func(rows [][]Button) []byte {
+		if rows == nil {
+			rows = [][]Button{}
+		}
+		b, _ := json.Marshal(rows)
+		return b
 	}
-	b, _ := json.Marshal(rows)
-	_, err := q.ExecContext(ctx, `INSERT INTO media_outbox (team_id, to_moderators, text, buttons) VALUES ($1,$2,$3,$4)`, teamID, moderators, text, b)
+	uz, uzRows := msg(botlang.UZ)
+	ru, ruRows := msg(botlang.RU)
+	_, err := q.ExecContext(ctx, `INSERT INTO media_outbox (team_id, to_moderators, text, buttons, text_ru, buttons_ru) VALUES ($1,$2,$3,$4,$5,$6)`,
+		teamID, moderators, uz, enc(uzRows), ru, enc(ruRows))
 	return err
 }
 
@@ -98,7 +109,7 @@ func Submit(ctx context.Context, q Q, taskID int64, text, by string, now time.Ti
 		return nil, err
 	}
 	if status == "review" {
-		_ = Outbox(ctx, q, nil, true, ReviewText(t), ReviewButtons(t))
+		_ = Outbox(ctx, q, nil, true, func(l string) (string, [][]Button) { return ReviewText(l, t), ReviewButtons(l, t) })
 	}
 	return t, nil
 }
@@ -126,11 +137,14 @@ func Approve(ctx context.Context, q Q, taskID int64, userID *int64, actor string
 		return nil, err
 	}
 	done, total := Progress(ctx, q, t.PlanID, t.TeamID)
-	text := fmt.Sprintf("🎉 <b>Tasdiqlandi:</b> %s\n\n%s: %d / %d bajarildi.", Esc(t.Label), Esc(t.TeamName), done, total)
-	if next := NextTask(ctx, q, t.PlanID, t.TeamID, now); next != nil {
-		text += fmt.Sprintf("\nKeyingisi: %s — %s.", ShortDay(next.DueDate), Esc(next.Label))
-	}
-	_ = Outbox(ctx, q, &t.TeamID, false, text, nil)
+	next := NextTask(ctx, q, t.PlanID, t.TeamID, now)
+	_ = Outbox(ctx, q, &t.TeamID, false, func(l string) (string, [][]Button) {
+		text := botlang.F(l, "🎉 <b>Tasdiqlandi:</b> %s\n\n%s: %d / %d bajarildi.", Esc(t.Label), Esc(t.TeamName), done, total)
+		if next != nil {
+			text += botlang.F(l, "\nKeyingisi: %s — %s.", ShortDay(next.DueDate), Esc(next.Label))
+		}
+		return text, nil
+	})
 	return t, nil
 }
 
@@ -156,8 +170,10 @@ func Return(ctx context.Context, q Q, taskID int64, userID *int64, actor, commen
 	if err != nil {
 		return nil, err
 	}
-	text := fmt.Sprintf("↩️ <b>Qaytarildi:</b> %s\n\nModerator izohi: «%s».\nPostni tuzatib, havolani qayta yuboring.", Esc(t.Label), Esc(comment))
-	_ = Outbox(ctx, q, &t.TeamID, false, text, [][]Button{{{Text: "🔗 Havolani qayta yuborish", Data: fmt.Sprintf("QL:%d", t.ID)}}})
+	_ = Outbox(ctx, q, &t.TeamID, false, func(l string) (string, [][]Button) {
+		return botlang.F(l, "↩️ <b>Qaytarildi:</b> %s\n\nModerator izohi: «%s».\nPostni tuzatib, havolani qayta yuboring.", Esc(t.Label), Esc(comment)),
+			[][]Button{{{Text: botlang.T(l, "🔗 Havolani qayta yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}}}
+	})
 	return t, nil
 }
 
@@ -179,8 +195,10 @@ func Note(ctx context.Context, q Q, taskID int64, by, kind, text string, now tim
 		return nil, err
 	}
 	Event(ctx, q, t.PlanID, &t.ID, "note", by, fmt.Sprintf("%s — «%s»: %s. %s", t.TeamName, t.Label, strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(head, "⏰ "), "❌ ")), text))
-	_ = Outbox(ctx, q, nil, true, fmt.Sprintf("%s · <b>%s</b> · Guruh %s\n%s (%s)\n\n«%s»", head, Esc(t.TeamName), Esc(t.GroupCode),
-		Esc(t.Label), ShortDay(t.DueDate), Esc(text)), nil)
+	_ = Outbox(ctx, q, nil, true, func(l string) (string, [][]Button) {
+		return botlang.F(l, "%s · <b>%s</b> · Guruh %s\n%s (%s)\n\n«%s»", botlang.T(l, head), Esc(t.TeamName), Esc(t.GroupCode),
+			Esc(t.Label), ShortDay(t.DueDate), Esc(text)), nil
+	})
 	return t, nil
 }
 
@@ -230,7 +248,7 @@ func NextTask(ctx context.Context, q Q, planID, teamID int64, now time.Time) *Ta
 
 // ---------- texts ----------
 
-func checksLines(t *Task) string {
+func checksLines(l string, t *Task) string {
 	var b strings.Builder
 	switch t.Checks.Kind {
 	case "reel":
@@ -242,86 +260,92 @@ func checksLines(t *Task) string {
 	}
 	switch t.Checks.Account {
 	case "match":
-		b.WriteString("✓ Akkaunt @" + Esc(t.Checks.Handle) + "\n")
+		b.WriteString(botlang.F(l, "✓ Akkaunt @%s\n", Esc(t.Checks.Handle)))
 	case "mismatch":
-		b.WriteString("⚠️ Akkaunt @" + Esc(t.Checks.Handle) + " — jamoa akkaunti @" + Esc(t.Checks.Team) + " emas\n")
+		b.WriteString(botlang.F(l, "⚠️ Akkaunt @%s — jamoa akkaunti @%s emas\n", Esc(t.Checks.Handle), Esc(t.Checks.Team)))
 	default:
-		b.WriteString("• Akkaunt havolada ko‘rinmaydi — moderator tekshiradi\n")
+		b.WriteString(botlang.T(l, "• Akkaunt havolada ko‘rinmaydi — moderator tekshiradi\n"))
 	}
 	if t.Checks.OnTime {
-		b.WriteString("✓ Muddatda")
+		b.WriteString(botlang.T(l, "✓ Muddatda"))
 	} else {
-		b.WriteString("⚠️ Muddatdan keyin")
+		b.WriteString(botlang.T(l, "⚠️ Muddatdan keyin"))
 	}
 	return b.String()
 }
 
 // ReceivedText answers the manager after a link.
-func ReceivedText(t *Task) string {
+func ReceivedText(l string, t *Task) string {
 	if t.Status == "done" {
-		return fmt.Sprintf("🎉 <b>Qabul qilindi va tasdiqlandi:</b> %s\n\n%s", Esc(t.Label), checksLines(t))
+		return botlang.F(l, "🎉 <b>Qabul qilindi va tasdiqlandi:</b> %s\n\n%s", Esc(t.Label), checksLines(l, t))
 	}
-	return fmt.Sprintf("✅ <b>Qabul qilindi:</b> %s\n\n%s\n\nModerator tekshiradi — natijani shu yerga yozaman.", Esc(t.Label), checksLines(t))
+	return botlang.F(l, "✅ <b>Qabul qilindi:</b> %s\n\n%s\n\nModerator tekshiradi — natijani shu yerga yozaman.", Esc(t.Label), checksLines(l, t))
 }
 
 // ReviewText is the card a moderator gets for a new link.
-func ReviewText(t *Task) string {
-	return fmt.Sprintf("🆕 <b>Tekshiruv: %s · Guruh %s</b>\n%s (%s)\n\n%s\n%s", Esc(t.TeamName), Esc(t.GroupCode), Esc(t.Label),
-		ShortDay(t.DueDate), Esc(t.Link), checksLines(t))
+func ReviewText(l string, t *Task) string {
+	return botlang.F(l, "🆕 <b>Tekshiruv: %s · Guruh %s</b>\n%s (%s)\n\n%s\n%s", Esc(t.TeamName), Esc(t.GroupCode), Esc(t.Label),
+		ShortDay(t.DueDate), Esc(t.Link), checksLines(l, t))
 }
 
-func ReviewButtons(t *Task) [][]Button {
-	return [][]Button{{{Text: "✅ Tasdiqlash", Data: fmt.Sprintf("QA:%d", t.ID)}, {Text: "↩️ Qaytarish", Data: fmt.Sprintf("QR:%d", t.ID)}}}
+func ReviewButtons(l string, t *Task) [][]Button {
+	return [][]Button{{{Text: botlang.T(l, "✅ Tasdiqlash"), Data: fmt.Sprintf("QA:%d", t.ID)}, {Text: botlang.T(l, "↩️ Qaytarish"), Data: fmt.Sprintf("QR:%d", t.ID)}}}
 }
 
 // ReminderText is the manager's reminder: kind evening (tomorrow), morning
 // (today), overdue or remind (sent by the admin button).
-func ReminderText(t *Task, s Settings, kind string) string {
+func ReminderText(l string, t *Task, s Settings, kind string) string {
 	var b strings.Builder
 	switch kind {
 	case "evening":
-		fmt.Fprintf(&b, "🔔 Ertaga, %s — <b>%s</b>\n\n", ShortDay(t.DueDate), Esc(t.Label))
+		b.WriteString(botlang.F(l, "🔔 Ertaga, %s — <b>%s</b>\n\n", ShortDay(t.DueDate), Esc(t.Label)))
 	case "overdue":
-		fmt.Fprintf(&b, "⚠️ <b>Muddat o‘tdi: %s</b>\n\nMuddat %s, %s edi. Postni joylang va havolasini yuboring — «kechikib bajarildi» deb belgilanadi.", Esc(t.Label), ShortDay(t.DueDate), s.DeadlineTime)
+		b.WriteString(botlang.F(l, "⚠️ <b>Muddat o‘tdi: %s</b>\n\nMuddat %s, %s edi. Postni joylang va havolasini yuboring — «kechikib bajarildi» deb belgilanadi.", Esc(t.Label), ShortDay(t.DueDate), s.DeadlineTime))
 		return b.String()
 	default:
-		fmt.Fprintf(&b, "☀️ Bugun: <b>%s</b>\n\n", Esc(t.Label))
+		b.WriteString(botlang.F(l, "☀️ Bugun: <b>%s</b>\n\n", Esc(t.Label)))
 	}
 	if t.Description != "" {
 		b.WriteString(Esc(t.Description) + "\n")
 	}
 	if t.WithBloggers {
-		b.WriteString("Blogerlar bilan.\n")
+		b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
 	}
 	if t.Status == "returned" && t.Comment != "" {
-		b.WriteString("Moderator izohi: «" + Esc(t.Comment) + "»\n")
+		b.WriteString(botlang.F(l, "Moderator izohi: «%s»\n", Esc(t.Comment)))
 	}
 	if kind == "evening" {
-		fmt.Fprintf(&b, "Muddat: %s, %s.", ShortDay(t.DueDate), s.DeadlineTime)
+		b.WriteString(botlang.F(l, "Muddat: %s, %s.", ShortDay(t.DueDate), s.DeadlineTime))
 	} else {
-		fmt.Fprintf(&b, "\nPost Instagram’da chiqqach, havolasini shu yerga yuboring. Muddat: bugun %s.", s.DeadlineTime)
+		b.WriteString(botlang.F(l, "\nPost Instagram’da chiqqach, havolasini shu yerga yuboring. Muddat: bugun %s.", s.DeadlineTime))
 	}
 	return b.String()
 }
 
-func ReminderButtons(t *Task, kind string) [][]Button {
-	send := Button{Text: "✅ Joyladim — havola yuborish", Data: fmt.Sprintf("QL:%d", t.ID)}
+func ReminderButtons(l string, t *Task, kind string) [][]Button {
+	send := Button{Text: botlang.T(l, "✅ Joyladim — havola yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}
+	brief := Button{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}
 	if kind == "overdue" {
-		return [][]Button{{send}, {{Text: "❌ Qila olmaymiz", Data: fmt.Sprintf("QN:%d", t.ID)}}}
+		return [][]Button{{send}, {{Text: botlang.T(l, "❌ Qila olmaymiz"), Data: fmt.Sprintf("QN:%d", t.ID)}}}
 	}
 	if kind == "evening" {
-		return [][]Button{{{Text: "📄 Brief", Data: fmt.Sprintf("QB:%d", t.ID)}}}
+		return [][]Button{{brief}}
 	}
-	return [][]Button{{send}, {{Text: "⏰ Kechikadi", Data: fmt.Sprintf("QK:%d", t.ID)}, {Text: "📄 Brief", Data: fmt.Sprintf("QB:%d", t.ID)}}}
+	return [][]Button{{send}, {{Text: botlang.T(l, "⏰ Kechikadi"), Data: fmt.Sprintf("QK:%d", t.ID)}, brief}}
+}
+
+// Reminder is a reminder as an outbox message.
+func Reminder(t *Task, s Settings, kind string) Msg {
+	return func(l string) (string, [][]Button) { return ReminderText(l, t, s, kind), ReminderButtons(l, t, kind) }
 }
 
 var stateIcon = map[string]string{"done": "✅", "review": "🟡", "returned": "↩️", "overdue": "⚠️", "today": "⏰", "upcoming": "⬜"}
 var stateNote = map[string]string{"review": " — tekshiruvda", "returned": " — qaytarildi, qayta yuboring", "overdue": " — muddat o‘tdi", "today": " — bugun"}
 
 // PlanText is the manager's /reja.
-func PlanText(teamName, groupCode, finalDate string, tasks []*Task) string {
+func PlanText(l, teamName, groupCode, finalDate string, tasks []*Task) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "📋 <b>%s — Guruh %s</b>\nFinal: %s\n\n", Esc(teamName), Esc(groupCode), HumanDay(finalDate))
+	b.WriteString(botlang.F(l, "📋 <b>%s — Guruh %s</b>\nFinal: %s\n\n", Esc(teamName), Esc(groupCode), HumanDayIn(l, finalDate)))
 	done := 0
 	for _, t := range tasks {
 		if t.Status == "done" {
@@ -331,8 +355,8 @@ func PlanText(teamName, groupCode, finalDate string, tasks []*Task) string {
 		if t.DueDate == finalDate && t.DayOffset == 0 {
 			line += " · FINAL"
 		}
-		fmt.Fprintf(&b, "%s %s%s\n", stateIcon[t.State], line, stateNote[t.State])
+		fmt.Fprintf(&b, "%s %s%s\n", stateIcon[t.State], line, botlang.T(l, stateNote[t.State]))
 	}
-	fmt.Fprintf(&b, "\n<b>Bajarildi: %d / %d</b>", done, len(tasks))
+	b.WriteString(botlang.F(l, "\n<b>Bajarildi: %d / %d</b>", done, len(tasks)))
 	return b.String()
 }

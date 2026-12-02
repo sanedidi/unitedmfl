@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sanedidi/unitedmfl/backend/internal/auth"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 	"github.com/sanedidi/unitedmfl/backend/internal/media"
 )
 
@@ -40,12 +41,18 @@ const (
 	mediaNoAccess = "⛔ <b>Ruxsat yo‘q.</b>\n\nBu bot faqat United MFL jamoa menejerlari va media moderatorlari uchun. Raqamingiz ro‘yxatda bo‘lmasa, administratorga murojaat qiling."
 )
 
-var (
-	managerKeyboard  = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPlan}}}, ResizeKeyboard: true, IsPersistent: true}
-	observerKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnReport}}}, ResizeKeyboard: true, IsPersistent: true}
-	// a team manager who also follows the league's report
-	managerObserverKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPlan}, {Text: btnReport}}}, ResizeKeyboard: true, IsPersistent: true}
-)
+func managerKeyboard(ctx context.Context) replyKeyboard {
+	return replyKeyboard{Keyboard: [][]keyButton{{{Text: tr(ctx, btnPlan)}}}, ResizeKeyboard: true, IsPersistent: true}
+}
+
+func observerKeyboard(ctx context.Context) replyKeyboard {
+	return replyKeyboard{Keyboard: [][]keyButton{{{Text: tr(ctx, btnReport)}}}, ResizeKeyboard: true, IsPersistent: true}
+}
+
+// a team manager who also follows the league's report
+func managerObserverKeyboard(ctx context.Context) replyKeyboard {
+	return replyKeyboard{Keyboard: [][]keyButton{{{Text: tr(ctx, btnPlan)}, {Text: tr(ctx, btnReport)}}}, ResizeKeyboard: true, IsPersistent: true}
+}
 
 // awaiting is free text the chat is expected to send next.
 type awaiting struct {
@@ -185,29 +192,29 @@ func (b *Bot) onMediaBotMessage(ctx context.Context, m *tgMessage) {
 		_, _ = b.db.ExecContext(ctx, `DELETE FROM media_manager_links WHERE tg_user_id = $1`, m.From.ID)
 		_, _ = b.db.ExecContext(ctx, `DELETE FROM media_moderator_links WHERE tg_user_id = $1`, m.From.ID)
 		b.dropSession(chatID)
-		b.sendText(ctx, chatID, "Siz botdan chiqdingiz. Qayta kirish uchun /start ni bosing.", removeKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, textLoggedOut), removeKeyboard)
 		return
 	}
 	if b.onMediaMessage(ctx, m) {
 		return
 	}
 	if strings.HasPrefix(text, "/start") {
-		b.sendText(ctx, chatID, mediaGreeting, askPhoneKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, mediaGreeting), askPhoneKeyboard(ctx))
 		return
 	}
-	b.sendText(ctx, chatID, mediaNoAccess+"\n\nRaqamingiz qo‘shilgan bo‘lsa, uni pastdagi tugma orqali yuboring.", askPhoneKeyboard)
+	b.sendText(ctx, chatID, tr(ctx, mediaNoAccess)+tr(ctx, textAddedHint), askPhoneKeyboard(ctx))
 }
 
 func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 	chatID := m.Chat.ID
 	if m.Contact.UserID != m.From.ID {
-		b.sendText(ctx, chatID, textNotOwn, askPhoneKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, textNotOwn), askPhoneKeyboard(ctx))
 		return
 	}
 	op, edit, err := b.linkUser(ctx, m.From, chatID, m.Contact.PhoneNumber)
 	if err != nil {
 		slog.Error("media bot: link user", "err", err)
-		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 		return
 	}
 	var mod, obs *operator
@@ -219,12 +226,12 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 	teams, err := b.linkManager(ctx, m.From, chatID, m.Contact.PhoneNumber)
 	if err != nil {
 		slog.Error("media bot: link manager", "err", err)
-		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 		return
 	}
 	if op == nil && len(teams) == 0 {
 		slog.Info("media bot: access denied", "tg_user_id", m.From.ID, "username", m.From.Username)
-		b.sendText(ctx, chatID, mediaNoAccess, removeKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, mediaNoAccess), removeKeyboard)
 		return
 	}
 	if mod != nil {
@@ -233,16 +240,16 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 		if len(teams) > 0 {
 			kb = nil
 		}
-		b.sendText(ctx, chatID, fmt.Sprintf("✅ Xush kelibsiz, <b>%s</b>!\n\nMenejerlar yuborgan Instagram havolalari shu yerga keladi — «Tasdiqlash» yoki «Qaytarish» ni bosing. Ro‘yxat: /tekshiruv", media.Esc(mod.Name)), kb)
+		b.sendText(ctx, chatID, trf(ctx, "✅ Xush kelibsiz, <b>%s</b>!\n\nMenejerlar yuborgan Instagram havolalari shu yerga keladi — «Tasdiqlash» yoki «Qaytarish» ni bosing. Ro‘yxat: /tekshiruv", media.Esc(mod.Name)), kb)
 	}
 	if obs != nil {
 		slog.Info("media bot: observer linked", "user_id", obs.UserID, "tg_user_id", m.From.ID)
-		when := "Kunlik hisobot hozircha o‘chirilgan."
+		when := tr(ctx, "Kunlik hisobot hozircha o‘chirilgan.")
 		if s, err := media.LoadSettings(ctx, b.db); err == nil && s.ReportOn {
-			when = "Hisobot har kuni soat " + s.ReportTime + " da shu yerga keladi."
+			when = trf(ctx, "Hisobot har kuni soat %s da shu yerga keladi.", s.ReportTime)
 		}
-		b.sendText(ctx, chatID, fmt.Sprintf("✅ Xush kelibsiz, <b>%s</b>!\n\nBu yerda jamoalar media rejasi qanday bajarilayotgani ko‘rinadi. %s Hozirgi holatni istalgan payt «%s» tugmasi bilan ko‘rishingiz mumkin.",
-			media.Esc(obs.Name), when, btnReport), observerKeyboard)
+		b.sendText(ctx, chatID, trf(ctx, "✅ Xush kelibsiz, <b>%s</b>!\n\nBu yerda jamoalar media rejasi qanday bajarilayotgani ko‘rinadi. %s Hozirgi holatni istalgan payt «%s» tugmasi bilan ko‘rishingiz mumkin.",
+			media.Esc(obs.Name), when, tr(ctx, btnReport)), observerKeyboard(ctx))
 		b.showReport(ctx, chatID, nil)
 	}
 	if len(teams) > 0 {
@@ -251,7 +258,7 @@ func (b *Bot) onMediaContact(ctx context.Context, m *tgMessage) {
 			names[i] = "<b>" + media.Esc(t.Name) + "</b>"
 		}
 		slog.Info("media bot: manager linked", "tg_user_id", m.From.ID, "teams", len(teams))
-		b.sendText(ctx, chatID, "✅ Siz "+strings.Join(names, ", ")+" jamoasi menejerisiz.\n\nMedia reja topshiriqlarini oldingi kuni kechqurun va o‘sha kuni ertalab shu yerga yuboraman. Post chiqqach, havolasini shu yerga yuboring.", replyKeyboardFor(true, obs != nil))
+		b.sendText(ctx, chatID, trf(ctx, "✅ Siz %s jamoasi menejerisiz.\n\nMedia reja topshiriqlarini oldingi kuni kechqurun va o‘sha kuni ertalab shu yerga yuboraman. Post chiqqach, havolasini shu yerga yuboring.", strings.Join(names, ", ")), replyKeyboardFor(ctx, true, obs != nil))
 		b.showManagerPlan(ctx, chatID, teams)
 	}
 }
@@ -267,14 +274,14 @@ func (b *Bot) ownsTask(teams []managerTeam, t *media.Task) bool {
 
 // replyKeyboardFor is the bottom keyboard of a manager and/or an observer
 // (moderators have none: their buttons come with each link).
-func replyKeyboardFor(manager, observer bool) any {
+func replyKeyboardFor(ctx context.Context, manager, observer bool) any {
 	switch {
 	case manager && observer:
-		return managerObserverKeyboard
+		return managerObserverKeyboard(ctx)
 	case manager:
-		return managerKeyboard
+		return managerKeyboard(ctx)
 	case observer:
-		return observerKeyboard
+		return observerKeyboard(ctx)
 	}
 	return nil
 }
@@ -303,10 +310,10 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 	if edit {
 		mod = op
 	}
-	kb := replyKeyboardFor(len(teams) > 0, op != nil && !edit)
+	kb := replyKeyboardFor(ctx, len(teams) > 0, op != nil && !edit)
 
 	if s.await != nil {
-		if strings.HasPrefix(text, "/") || text == btnPlan || text == btnReport {
+		if strings.HasPrefix(text, "/") || isButton(text, btnPlan) || isButton(text, btnReport) {
 			s.await = nil // a command cancels the question
 		} else {
 			b.answerAwait(ctx, m, s, teams, mod)
@@ -318,10 +325,10 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 	case text == "/tekshiruv" && mod != nil:
 		b.showQueue(ctx, chatID)
 		return true
-	case (text == "/hisobot" || text == btnReport) && op != nil:
+	case (text == "/hisobot" || isButton(text, btnReport)) && op != nil:
 		b.showReport(ctx, chatID, kb)
 		return true
-	case (text == "/reja" || text == btnPlan) && len(teams) > 0:
+	case (text == "/reja" || isButton(text, btnPlan)) && len(teams) > 0:
 		b.showManagerPlan(ctx, chatID, teams)
 		return true
 	}
@@ -353,48 +360,48 @@ func (b *Bot) answerAwait(ctx context.Context, m *tgMessage, s *session, teams [
 		t, err := media.GetTask(ctx, b.db, a.taskID, now)
 		if err != nil || t == nil || !b.ownsTask(teams, t) {
 			s.await = nil
-			b.sendText(ctx, chatID, "Topshiriq topilmadi. /reja", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Topshiriq topilmadi. /reja"), nil)
 			return
 		}
 		t, err = media.Submit(ctx, b.db, a.taskID, text, managerName(m.From), now)
 		switch {
 		case errors.Is(err, media.ErrNoLink):
-			b.sendText(ctx, chatID, "Bu Instagram havolasiga o‘xshamaydi. Post yoki Reels havolasini yuboring: instagram.com/p/… yoki instagram.com/reel/…", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Bu Instagram havolasiga o‘xshamaydi. Post yoki Reels havolasini yuboring: instagram.com/p/… yoki instagram.com/reel/…"), nil)
 			return
 		case errors.Is(err, media.ErrDone):
 			s.await = nil
-			b.sendText(ctx, chatID, "Bu topshiriq allaqachon tasdiqlangan ✅", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Bu topshiriq allaqachon tasdiqlangan ✅"), nil)
 			return
 		case err != nil:
 			slog.Error("media: submit", "err", err)
-			b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 			return
 		}
 		s.await = nil
-		b.sendText(ctx, chatID, media.ReceivedText(t), nil)
+		b.sendText(ctx, chatID, media.ReceivedText(langOf(ctx), t), nil)
 	case "late", "cannot":
 		t, err := media.GetTask(ctx, b.db, a.taskID, now)
 		s.await = nil
 		if err != nil || t == nil || !b.ownsTask(teams, t) {
-			b.sendText(ctx, chatID, "Topshiriq topilmadi. /reja", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Topshiriq topilmadi. /reja"), nil)
 			return
 		}
 		if _, err := media.Note(ctx, b.db, a.taskID, managerName(m.From), a.kind, text, now); err != nil {
 			slog.Error("media: note", "err", err)
 		}
-		b.sendText(ctx, chatID, "Rahmat, adminga yetkazildi.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "Rahmat, adminga yetkazildi."), nil)
 	case "return":
 		s.await = nil
 		if mod == nil {
-			b.sendText(ctx, chatID, mediaNoAccess, nil)
+			b.sendText(ctx, chatID, tr(ctx, mediaNoAccess), nil)
 			return
 		}
 		uid := mod.UserID
 		if _, err := media.Return(ctx, b.db, a.taskID, &uid, mod.Name, text, now); err != nil {
-			b.sendText(ctx, chatID, "⚠️ "+media.Esc(err.Error()), nil)
+			b.sendText(ctx, chatID, "⚠️ "+media.Esc(tr(ctx, err.Error())), nil)
 			return
 		}
-		b.sendText(ctx, chatID, "↩️ Qaytarildi — menejerga yuborildi.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "↩️ Qaytarildi — menejerga yuborildi."), nil)
 	}
 }
 
@@ -435,7 +442,7 @@ func (b *Bot) linkWithoutTask(ctx context.Context, m *tgMessage, s *session, tea
 	}
 	switch len(open) {
 	case 0:
-		b.sendText(ctx, m.Chat.ID, "Ochiq topshiriq yo‘q — hammasi bajarilgan yoki yuborilgan. /reja", nil)
+		b.sendText(ctx, m.Chat.ID, tr(ctx, "Ochiq topshiriq yo‘q — hammasi bajarilgan yoki yuborilgan. /reja"), nil)
 	case 1:
 		s.await = &awaiting{kind: "link", taskID: open[0].ID}
 		b.answerAwait(ctx, m, s, teams, nil)
@@ -445,7 +452,7 @@ func (b *Bot) linkWithoutTask(ctx context.Context, m *tgMessage, s *session, tea
 		for _, t := range open {
 			rows = append(rows, []button{{Text: fmt.Sprintf("%s · %s", media.ShortDay(t.DueDate), t.Label), Data: fmt.Sprintf("QS:%d", t.ID)}})
 		}
-		_, _ = b.tg.send(ctx, m.Chat.ID, "Bu havola qaysi topshiriq uchun?", &inlineKeyboard{Rows: rows})
+		_, _ = b.tg.send(ctx, m.Chat.ID, tr(ctx, "Bu havola qaysi topshiriq uchun?"), &inlineKeyboard{Rows: rows})
 	}
 }
 
@@ -480,24 +487,24 @@ func (b *Bot) showManagerPlan(ctx context.Context, chatID int64, teams []manager
 		code, final, tasks, err := b.teamPlan(ctx, mt.TeamID)
 		if err != nil {
 			slog.Error("media: plan", "err", err)
-			b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+			b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 			return
 		}
 		if len(tasks) == 0 {
-			b.sendText(ctx, chatID, fmt.Sprintf("📋 <b>%s</b>\n\nMedia reja hali tuzilmagan. Reja tuzilgach, har bir topshiriqni shu yerga yuboraman.", media.Esc(mt.Name)), managerKeyboard)
+			b.sendText(ctx, chatID, trf(ctx, "📋 <b>%s</b>\n\nMedia reja hali tuzilmagan. Reja tuzilgach, har bir topshiriqni shu yerga yuboraman.", media.Esc(mt.Name)), managerKeyboard(ctx))
 			continue
 		}
 		rows := [][]button{}
 		for _, t := range tasks {
 			if (t.Status == "todo" || t.Status == "returned") && t.State != "upcoming" {
-				rows = append(rows, []button{{Text: "🔗 Havola: " + t.Label, Data: fmt.Sprintf("QL:%d", t.ID)}})
+				rows = append(rows, []button{{Text: tr(ctx, "🔗 Havola: ") + t.Label, Data: fmt.Sprintf("QL:%d", t.ID)}})
 				if len(rows) == 3 {
 					break
 				}
 			}
 		}
-		rows = append(rows, []button{{Text: "📄 Brieflar", Data: fmt.Sprintf("QF:%d", mt.TeamID)}, {Text: "🔄 Yangilash", Data: "QP"}})
-		_, err = b.tg.send(ctx, chatID, media.PlanText(mt.Name, code, final, tasks), &inlineKeyboard{Rows: rows})
+		rows = append(rows, []button{{Text: tr(ctx, "📄 Brieflar"), Data: fmt.Sprintf("QF:%d", mt.TeamID)}, {Text: tr(ctx, "🔄 Yangilash"), Data: "QP"}})
+		_, err = b.tg.send(ctx, chatID, media.PlanText(langOf(ctx), mt.Name, code, final, tasks), &inlineKeyboard{Rows: rows})
 		if err != nil {
 			slog.Warn("telegram send", "err", err)
 		}
@@ -512,14 +519,14 @@ func (b *Bot) showQueue(ctx context.Context, chatID int64) {
 		return
 	}
 	if len(tasks) == 0 {
-		b.sendText(ctx, chatID, "🗂 <b>Media reja — tekshiruv</b>\n\nTekshiruvda havola yo‘q.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "🗂 <b>Media reja — tekshiruv</b>\n\nTekshiruvda havola yo‘q."), nil)
 		return
 	}
 	rows := [][]button{}
 	for _, t := range tasks {
 		rows = append(rows, []button{{Text: fmt.Sprintf("%s · %s", t.TeamName, t.Label), Data: fmt.Sprintf("QV:%d", t.ID)}})
 	}
-	_, _ = b.tg.send(ctx, chatID, fmt.Sprintf("🗂 <b>Media reja — tekshiruv</b>\n\nTekshiruvda: %d ta havola. Ochish uchun tanlang:", len(tasks)), &inlineKeyboard{Rows: rows})
+	_, _ = b.tg.send(ctx, chatID, trf(ctx, "🗂 <b>Media reja — tekshiruv</b>\n\nTekshiruvda: %d ta havola. Ochish uchun tanlang:", len(tasks)), &inlineKeyboard{Rows: rows})
 }
 
 // onMediaCallback handles buttons whose data starts with Q.
@@ -534,7 +541,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 	}(), 10, 64)
 	now := b.now()
 	s := b.sess(chatID)
-	answer := func(text string, alert bool) { _ = b.tg.answer(ctx, q.ID, text, alert) }
+	answer := func(text string, alert bool) { _ = b.tg.answer(ctx, q.ID, tr(ctx, text), alert) }
 
 	switch parts[0] {
 	case "QA", "QR", "QQ", "QV": // moderator
@@ -556,15 +563,15 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 			answer("", false)
 			var kb *inlineKeyboard
 			if t.Status == "review" {
-				kb = keyboardOf(media.ReviewButtons(t))
+				kb = keyboardOf(media.ReviewButtons(langOf(ctx), t))
 			}
-			_, _ = b.tg.send(ctx, chatID, media.ReviewText(t), kb)
+			_, _ = b.tg.send(ctx, chatID, media.ReviewText(langOf(ctx), t), kb)
 		case "QA":
 			uid := mod.UserID
 			t, err := media.Approve(ctx, b.db, id, &uid, mod.Name, now)
 			if errors.Is(err, media.ErrDone) {
 				answer("Allaqachon tasdiqlangan", false)
-				_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(t)+"\n\n✅ <b>Tasdiqlangan</b>", &inlineKeyboard{Rows: [][]button{}})
+				_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlangan</b>"), &inlineKeyboard{Rows: [][]button{}})
 				return
 			}
 			if err != nil || t == nil {
@@ -572,7 +579,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 				return
 			}
 			answer("✅ Tasdiqlandi", false)
-			_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(t)+"\n\n✅ <b>Tasdiqlandi</b> — "+media.Esc(mod.Name), &inlineKeyboard{Rows: [][]button{}})
+			_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlandi</b> — ")+media.Esc(mod.Name), &inlineKeyboard{Rows: [][]button{}})
 		case "QR":
 			t, err := media.GetTask(ctx, b.db, id, now)
 			if err != nil || t == nil {
@@ -585,7 +592,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 			}
 			s.await = &awaiting{kind: "return", taskID: id}
 			answer("", false)
-			b.sendText(ctx, chatID, fmt.Sprintf("↩️ <b>%s · %s</b>\nMenejerga izoh yozing — nimani tuzatish kerak:", media.Esc(t.TeamName), media.Esc(t.Label)), nil)
+			b.sendText(ctx, chatID, trf(ctx, "↩️ <b>%s · %s</b>\nMenejerga izoh yozing — nimani tuzatish kerak:", media.Esc(t.TeamName), media.Esc(t.Label)), nil)
 		}
 		return
 	}
@@ -611,7 +618,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 				return
 			}
 			var sb strings.Builder
-			sb.WriteString("📄 <b>Brieflar — " + media.Esc(mt.Name) + "</b>\n")
+			sb.WriteString(trf(ctx, "📄 <b>Brieflar — %s</b>\n", media.Esc(mt.Name)))
 			for _, t := range tasks {
 				fmt.Fprintf(&sb, "\n<b>%s · %s</b>\n%s\n", media.ShortDay(t.DueDate), media.Esc(t.Label), media.Esc(t.Description))
 			}
@@ -632,7 +639,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 		}
 		s.await = &awaiting{kind: "link", taskID: id}
 		answer("", false)
-		b.sendText(ctx, chatID, fmt.Sprintf("🔗 <b>%s</b>\nInstagram post yoki Reels havolasini yuboring.", media.Esc(t.Label)), nil)
+		b.sendText(ctx, chatID, trf(ctx, "🔗 <b>%s</b>\nInstagram post yoki Reels havolasini yuboring.", media.Esc(t.Label)), nil)
 	case "QS":
 		link := s.pendingLink
 		s.pendingLink = ""
@@ -650,16 +657,16 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 		}
 		s.await = &awaiting{kind: kind, taskID: id}
 		answer("", false)
-		b.sendText(ctx, chatID, ask, nil)
+		b.sendText(ctx, chatID, tr(ctx, ask), nil)
 	case "QB":
 		answer("", false)
 		settings, _ := media.LoadSettings(ctx, b.db)
-		text := fmt.Sprintf("📄 <b>%s</b>\n%s\n\n%s", media.Esc(t.Label), media.HumanDay(t.DueDate), media.Esc(t.Description))
+		text := fmt.Sprintf("📄 <b>%s</b>\n%s\n\n%s", media.Esc(t.Label), media.HumanDayIn(langOf(ctx), t.DueDate), media.Esc(t.Description))
 		if t.WithBloggers {
-			text += "\nBlogerlar bilan."
+			text += tr(ctx, "\nBlogerlar bilan.")
 		}
-		text += fmt.Sprintf("\n\nMuddat: %s, %s.", media.ShortDay(t.DueDate), settings.DeadlineTime)
-		b.sendText(ctx, chatID, text, keyboardOf([][]media.Button{{{Text: "✅ Joyladim — havola yuborish", Data: fmt.Sprintf("QL:%d", t.ID)}}}))
+		text += trf(ctx, "\n\nMuddat: %s, %s.", media.ShortDay(t.DueDate), settings.DeadlineTime)
+		b.sendText(ctx, chatID, text, keyboardOf([][]media.Button{{{Text: tr(ctx, "✅ Joyladim — havola yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}}}))
 	default:
 		answer("Noma’lum tugma", false)
 	}
@@ -725,9 +732,13 @@ func (b *Bot) linkedChats(ctx context.Context, moderators bool) []int64 {
 	return out
 }
 
-func (b *Bot) sendTo(ctx context.Context, chats []int64, text string, kb *inlineKeyboard) error {
+// sendTo sends a message to many chats, each in its own language: render is
+// called with a context carrying the chat's language.
+func (b *Bot) sendTo(ctx context.Context, chats []int64, render func(ctx context.Context) (string, *inlineKeyboard)) error {
 	var last error
+	langs := b.chatsLang(ctx, chats)
 	for _, c := range chats {
+		text, kb := render(withLang(ctx, langs[c]))
 		var markup any
 		if kb != nil && len(kb.Rows) > 0 {
 			markup = kb
@@ -765,7 +776,8 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 			slog.Error("media outbox panic", "panic", r)
 		}
 	}()
-	rows, err := b.db.QueryContext(ctx, `SELECT id, team_id, to_moderators, text, buttons FROM media_outbox WHERE sent_at IS NULL AND attempts < 5 ORDER BY id LIMIT 50`)
+	rows, err := b.db.QueryContext(ctx, `SELECT id, team_id, to_moderators, text, buttons, text_ru, buttons_ru FROM media_outbox
+		WHERE sent_at IS NULL AND attempts < 5 ORDER BY id LIMIT 50`)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("media outbox", "err", err)
@@ -778,18 +790,21 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 		mods   bool
 		text   string
 		button []byte
+		textRU string
+		btnRU  []byte
 	}
 	var list []msg
 	for rows.Next() {
 		var m msg
-		if rows.Scan(&m.id, &m.team, &m.mods, &m.text, &m.button) == nil {
+		if rows.Scan(&m.id, &m.team, &m.mods, &m.text, &m.button, &m.textRU, &m.btnRU) == nil {
 			list = append(list, m)
 		}
 	}
 	rows.Close()
 	for _, m := range list {
-		var mb [][]media.Button
+		var mb, mbRU [][]media.Button
 		_ = json.Unmarshal(m.button, &mb)
+		_ = json.Unmarshal(m.btnRU, &mbRU)
 		var chats []int64
 		if m.mods {
 			chats = b.moderatorChats(ctx)
@@ -797,7 +812,12 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 		if m.team.Valid {
 			chats = append(chats, b.managerChats(ctx, m.team.Int64)...)
 		}
-		if err := b.sendTo(ctx, chats, m.text, keyboardOf(mb)); err != nil {
+		if err := b.sendTo(ctx, chats, func(ctx context.Context) (string, *inlineKeyboard) {
+			if langOf(ctx) == botlang.RU && m.textRU != "" { // older messages have no Russian text
+				return m.textRU, keyboardOf(mbRU)
+			}
+			return m.text, keyboardOf(mb)
+		}); err != nil {
 			_, _ = b.db.ExecContext(ctx, `UPDATE media_outbox SET attempts = attempts + 1 WHERE id = $1`, m.id)
 			continue
 		}
@@ -835,7 +855,10 @@ func (b *Bot) mediaTick(ctx context.Context) {
 		}
 		for _, t := range tasks {
 			if chats := b.managerChats(ctx, t.TeamID); len(chats) > 0 {
-				_ = b.sendTo(ctx, chats, media.ReminderText(t, s, kind), keyboardOf(media.ReminderButtons(t, kind)))
+				_ = b.sendTo(ctx, chats, func(ctx context.Context) (string, *inlineKeyboard) {
+					l := langOf(ctx)
+					return media.ReminderText(l, t, s, kind), keyboardOf(media.ReminderButtons(l, t, kind))
+				})
 				media.Event(ctx, b.db, t.PlanID, &t.ID, "reminder", "bot", fmt.Sprintf("Bot eslatma yubordi: %s — «%s»", t.TeamName, t.Label))
 			}
 			_, _ = b.db.ExecContext(ctx, `UPDATE media_tasks SET `+col+` = now() WHERE id = $1`, t.ID)
@@ -866,20 +889,26 @@ func (b *Bot) escalate(ctx context.Context, now time.Time, today string, s media
 	if err != nil || len(tasks) == 0 {
 		return
 	}
-	var sb strings.Builder
-	sb.WriteString("⚠️ <b>Media reja — muddati o‘tgan topshiriqlar</b>\n")
+	noBot := map[int64]bool{}
 	for _, t := range tasks {
-		bot := ""
-		if len(b.managerChats(ctx, t.TeamID)) == 0 {
-			bot = " · bot ulanmagan"
-		}
-		note := ""
-		if t.Note != "" {
-			note = "\n   " + media.Esc(t.Note)
-		}
-		fmt.Fprintf(&sb, "\n• Guruh %s · <b>%s</b> — %s (%s)%s%s", media.Esc(t.GroupCode), media.Esc(t.TeamName), media.Esc(t.Label), media.ShortDay(t.DueDate), bot, note)
+		noBot[t.TeamID] = len(b.managerChats(ctx, t.TeamID)) == 0
 	}
-	if err := b.sendTo(ctx, b.moderatorChats(ctx), sb.String(), nil); err != nil {
+	if err := b.sendTo(ctx, b.moderatorChats(ctx), func(ctx context.Context) (string, *inlineKeyboard) {
+		var sb strings.Builder
+		sb.WriteString(tr(ctx, "⚠️ <b>Media reja — muddati o‘tgan topshiriqlar</b>\n"))
+		for _, t := range tasks {
+			bot := ""
+			if noBot[t.TeamID] {
+				bot = tr(ctx, " · bot ulanmagan")
+			}
+			note := ""
+			if t.Note != "" {
+				note = "\n   " + media.Esc(t.Note)
+			}
+			sb.WriteString(trf(ctx, "\n• Guruh %s · <b>%s</b> — %s (%s)%s%s", media.Esc(t.GroupCode), media.Esc(t.TeamName), media.Esc(t.Label), media.ShortDay(t.DueDate), bot, note))
+		}
+		return sb.String(), nil
+	}); err != nil {
 		return
 	}
 	for _, t := range tasks {
@@ -895,7 +924,7 @@ func (b *Bot) teamReport(ctx context.Context, now time.Time, s media.Settings) [
 		slog.Warn("media report", "err", err)
 		return nil
 	}
-	return media.ReportTexts(rows, today)
+	return media.ReportTexts(langOf(ctx), rows, today)
 }
 
 // showReport sends the team report as it stands now.
@@ -903,12 +932,12 @@ func (b *Bot) showReport(ctx context.Context, chatID int64, kb any) {
 	s, err := media.LoadSettings(ctx, b.db)
 	if err != nil {
 		slog.Warn("media settings", "err", err)
-		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", kb)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), kb)
 		return
 	}
 	parts := b.teamReport(ctx, b.now(), s)
 	if len(parts) == 0 {
-		b.sendText(ctx, chatID, "📊 <b>Media reja</b>\n\nHozircha media reja tuzilmagan.", kb)
+		b.sendText(ctx, chatID, tr(ctx, "📊 <b>Media reja</b>\n\nHozircha media reja tuzilmagan."), kb)
 		return
 	}
 	for _, part := range parts {
@@ -934,22 +963,26 @@ func (b *Bot) dailyReport(ctx context.Context, now time.Time, today string, s me
 	}
 	open, _ := media.Tasks(ctx, b.db, `t.status IN ('todo','returned') AND t.due_date <= $1::date AND t.due_date >= $1::date - 3
 		ORDER BY t.due_date, g.code LIMIT 10`, now, today)
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "📊 <b>Media reja — kunlik hisobot, %s</b>\n\nBugungi topshiriqlar: %d / %d bajarildi\nTekshiruvda: %d", media.ShortDay(today), done, total, review)
-	if len(open) > 0 {
-		sb.WriteString("\n\nBajarilmagan:")
-		for _, t := range open {
-			fmt.Fprintf(&sb, "\n• %s — %s (%s)", media.Esc(t.TeamName), media.Esc(t.Label), media.ShortDay(t.DueDate))
+	_ = b.sendTo(ctx, b.moderatorChats(ctx), func(ctx context.Context) (string, *inlineKeyboard) {
+		var sb strings.Builder
+		sb.WriteString(trf(ctx, "📊 <b>Media reja — kunlik hisobot, %s</b>\n\nBugungi topshiriqlar: %d / %d bajarildi\nTekshiruvda: %d", media.ShortDay(today), done, total, review))
+		if len(open) > 0 {
+			sb.WriteString(tr(ctx, "\n\nBajarilmagan:"))
+			for _, t := range open {
+				fmt.Fprintf(&sb, "\n• %s — %s (%s)", media.Esc(t.TeamName), media.Esc(t.Label), media.ShortDay(t.DueDate))
+			}
 		}
-	}
-	kb := &inlineKeyboard{Rows: [][]button{}}
-	if review > 0 {
-		kb.Rows = append(kb.Rows, []button{{Text: "🗂 Tekshiruv", Data: "QQ"}})
-	}
-	_ = b.sendTo(ctx, b.moderatorChats(ctx), sb.String(), kb)
-	if chats := b.observerChats(ctx); len(chats) > 0 {
-		for _, part := range b.teamReport(ctx, now, s) {
-			_ = b.sendTo(ctx, chats, part, nil)
+		kb := &inlineKeyboard{Rows: [][]button{}}
+		if review > 0 {
+			kb.Rows = append(kb.Rows, []button{{Text: tr(ctx, "🗂 Tekshiruv"), Data: "QQ"}})
+		}
+		return sb.String(), kb
+	})
+	// observers: the report by team, each chat in its language
+	for _, c := range b.observerChats(ctx) {
+		cctx := withLang(ctx, b.lang(ctx, c))
+		for _, part := range b.teamReport(cctx, now, s) {
+			b.sendText(cctx, c, part, nil)
 		}
 	}
 }
@@ -967,9 +1000,10 @@ func (b *Bot) notifyMovedFinals(ctx context.Context) {
 		}
 		var code string
 		_ = b.db.QueryRowContext(ctx, `SELECT code FROM team_groups WHERE id = $1`, p.GroupID).Scan(&code)
-		text := fmt.Sprintf("📅 <b>Guruh %s finali ko‘chirildi:</b> %s → %s\n\nMedia rejani surish yoki o‘zgartirmaslikni admin paneldagi «Media reja» bo‘limida tanlang.",
-			media.Esc(code), media.ShortDay(p.FinalDate), media.ShortDay(p.PendingDate))
-		_ = b.sendTo(ctx, b.moderatorChats(ctx), text, nil)
+		_ = b.sendTo(ctx, b.moderatorChats(ctx), func(ctx context.Context) (string, *inlineKeyboard) {
+			return trf(ctx, "📅 <b>Guruh %s finali ko‘chirildi:</b> %s → %s\n\nMedia rejani surish yoki o‘zgartirmaslikni admin paneldagi «Media reja» bo‘limida tanlang.",
+				media.Esc(code), media.ShortDay(p.FinalDate), media.ShortDay(p.PendingDate)), nil
+		})
 		_, _ = b.db.ExecContext(ctx, `UPDATE media_plans SET pending_notified = $2::date WHERE id = $1`, p.ID, p.PendingDate)
 	}
 }

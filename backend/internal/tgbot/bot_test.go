@@ -123,6 +123,7 @@ func TestOperatorFlow(t *testing.T) {
 	}
 	// a fresh scheduled match between teams 1 and 5
 	mustExec(`DELETE FROM telegram_links`)
+	mustExec(`DELETE FROM tg_bot_lang`)
 	mustExec(`DELETE FROM users WHERE email LIKE '%@bot.test'`)
 	mustExec(`DELETE FROM matches WHERE venue = 'bot-test'`)
 	mustExec(`DELETE FROM players WHERE full_name LIKE 'Bot %'`)
@@ -159,10 +160,17 @@ func TestOperatorFlow(t *testing.T) {
 	}
 	mid := itoa(int(matchID))
 
-	// --- strangers ---
+	// --- strangers: the first /start asks the language, then greets ---
 	txt, kb := lastText(t, msg(strangerTG, "/start", nil), "sendMessage")
+	if !strings.Contains(txt, "Tilni tanlang") || !strings.Contains(kb, "LANG:uz") || !strings.Contains(kb, "LANG:ru") {
+		t.Fatalf("language picker: %s %s", txt, kb)
+	}
+	txt, kb = lastText(t, cb(strangerTG, "LANG:uz"), "sendMessage")
 	if !strings.Contains(txt, "telefon raqamingizni") || !strings.Contains(kb, `"request_contact":true`) {
 		t.Fatalf("greeting: %s %s", txt, kb)
+	}
+	if txt, _ = lastText(t, msg(strangerTG, "/start", nil), "sendMessage"); !strings.Contains(txt, "telefon raqamingizni") {
+		t.Fatalf("the language is asked once: %s", txt)
 	}
 	txt, _ = lastText(t, msg(strangerTG, "", &tgContact{PhoneNumber: "+998901234567", UserID: 999}), "sendMessage")
 	if !strings.Contains(txt, "o‘z") {
@@ -305,9 +313,31 @@ func TestOperatorFlow(t *testing.T) {
 		t.Fatalf("status %s", status)
 	}
 
+	// --- /lang: the operator switches to Russian ---
+	txt, _ = lastText(t, msg(opTG, "/lang", nil), "sendMessage")
+	if !strings.Contains(txt, "Выберите язык") {
+		t.Fatalf("/lang: %s", txt)
+	}
+	calls = cb(opTG, "LANG:ru")
+	if txt, _ = lastText(t, calls, "editMessageText"); !strings.Contains(txt, "Язык: русский") {
+		t.Fatalf("language saved: %s", txt)
+	}
+	if txt, _ = lastText(t, calls, "sendMessage"); !strings.Contains(txt, "Активные матчи") {
+		t.Fatalf("match list in Russian: %s", txt)
+	}
+	txt, kb = lastText(t, cb(opTG, "M:"+mid), "editMessageText")
+	if !strings.Contains(txt, "🏁 Завершён") || !strings.Contains(kb, "📜 События") {
+		t.Fatalf("console in Russian: %s %s", txt, kb)
+	}
+	var saved string
+	_ = conn.QueryRowContext(ctx, `SELECT lang FROM tg_bot_lang WHERE chat_id = $1`, chat).Scan(&saved)
+	if saved != "ru" {
+		t.Fatalf("tg_bot_lang: %q", saved)
+	}
+
 	// --- the admin removes the phone: access is gone at once ---
 	mustExec(`UPDATE users SET phone = NULL WHERE email = 'op@bot.test'`)
-	if a := answers(cb(opTG, "L")); !strings.Contains(a, "Ruxsat yo‘q") {
+	if a := answers(cb(opTG, "L")); !strings.Contains(a, "Нет доступа") {
 		t.Fatalf("after phone removal: %s", a)
 	}
 	var links int

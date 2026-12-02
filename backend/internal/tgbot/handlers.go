@@ -16,16 +16,22 @@ const (
 	btnPhone   = "📱 Telefon raqamni yuborish"
 )
 
-var (
-	askPhoneKeyboard = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnPhone, RequestContact: true}}}, ResizeKeyboard: true, OneTime: true}
-	menuKeyboard     = replyKeyboard{Keyboard: [][]keyButton{{{Text: btnMatches}}}, ResizeKeyboard: true, IsPersistent: true}
-	removeKeyboard   = map[string]bool{"remove_keyboard": true}
-)
+var removeKeyboard = map[string]bool{"remove_keyboard": true}
+
+func askPhoneKeyboard(ctx context.Context) replyKeyboard {
+	return replyKeyboard{Keyboard: [][]keyButton{{{Text: tr(ctx, btnPhone), RequestContact: true}}}, ResizeKeyboard: true, OneTime: true}
+}
+
+func menuKeyboard(ctx context.Context) replyKeyboard {
+	return replyKeyboard{Keyboard: [][]keyButton{{{Text: tr(ctx, btnMatches)}}}, ResizeKeyboard: true, IsPersistent: true}
+}
 
 const (
-	textGreeting = "Assalomu alaykum! Bu <b>United MFL Live-pult</b> boti — faqat match operatorlari uchun.\n\nKirish uchun pastdagi tugma orqali telefon raqamingizni yuboring."
-	textNoAccess = "⛔ <b>Ruxsat yo‘q.</b>\n\nBu bot faqat United MFL match operatorlari uchun. Raqamingiz ro‘yxatda bo‘lmasa, administratorga murojaat qiling."
-	textNotOwn   = "Iltimos, pastdagi tugma orqali <b>o‘z</b> raqamingizni yuboring."
+	textGreeting  = "Assalomu alaykum! Bu <b>United MFL Live-pult</b> boti — faqat match operatorlari uchun.\n\nKirish uchun pastdagi tugma orqali telefon raqamingizni yuboring."
+	textNoAccess  = "⛔ <b>Ruxsat yo‘q.</b>\n\nBu bot faqat United MFL match operatorlari uchun. Raqamingiz ro‘yxatda bo‘lmasa, administratorga murojaat qiling."
+	textNotOwn    = "Iltimos, pastdagi tugma orqali <b>o‘z</b> raqamingizni yuboring."
+	textAddedHint = "\n\nRaqamingiz qo‘shilgan bo‘lsa, uni pastdagi tugma orqali yuboring."
+	textLoggedOut = "Siz botdan chiqdingiz. Qayta kirish uchun /start ni bosing."
 )
 
 // ---------- messages ----------
@@ -37,6 +43,14 @@ func (b *Bot) onMessage(ctx context.Context, m *tgMessage) {
 	chatID := m.Chat.ID
 	if strings.HasPrefix(strings.TrimSpace(m.Text), "/start") {
 		b.noteStart(ctx, m.From)
+		if _, picked := b.chatLang(ctx, chatID); !picked {
+			b.askLang(ctx, chatID) // the first /start: language first, then the usual greeting
+			return
+		}
+	}
+	if t := strings.TrimSpace(m.Text); t == "/lang" || t == "/til" {
+		b.askLang(ctx, chatID)
+		return
 	}
 	if b.mode == ModeMedia {
 		b.onMediaBotMessage(ctx, m)
@@ -51,7 +65,7 @@ func (b *Bot) onMessage(ctx context.Context, m *tgMessage) {
 	op, err := b.operatorFor(ctx, m.From.ID)
 	if err != nil {
 		slog.Error("telegram bot: access check", "err", err)
-		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 		return
 	}
 	text := strings.TrimSpace(m.Text)
@@ -59,9 +73,9 @@ func (b *Bot) onMessage(ctx context.Context, m *tgMessage) {
 		b.unlink(ctx, m.From.ID) // stale link: blocked, phone changed, role changed
 		b.dropSession(chatID)
 		if strings.HasPrefix(text, "/start") {
-			b.sendText(ctx, chatID, textGreeting, askPhoneKeyboard)
+			b.sendText(ctx, chatID, tr(ctx, textGreeting), askPhoneKeyboard(ctx))
 		} else {
-			b.sendText(ctx, chatID, textNoAccess+"\n\nRaqamingiz qo‘shilgan bo‘lsa, uni pastdagi tugma orqali yuboring.", askPhoneKeyboard)
+			b.sendText(ctx, chatID, tr(ctx, textNoAccess)+tr(ctx, textAddedHint), askPhoneKeyboard(ctx))
 		}
 		return
 	}
@@ -71,7 +85,7 @@ func (b *Bot) onMessage(ctx context.Context, m *tgMessage) {
 	case text == "/logout":
 		b.unlink(ctx, m.From.ID)
 		b.dropSession(chatID)
-		b.sendText(ctx, chatID, "Siz botdan chiqdingiz. Qayta kirish uchun /start ni bosing.", removeKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, textLoggedOut), removeKeyboard)
 	default: // /start, /matches, «📋 Matchlar» or anything else: the match list
 		if s.pending != nil {
 			s.pending = nil
@@ -84,22 +98,22 @@ func (b *Bot) onContact(ctx context.Context, m *tgMessage) {
 	chatID := m.Chat.ID
 	if m.Contact.UserID != m.From.ID {
 		// a forwarded or picked contact of someone else proves nothing
-		b.sendText(ctx, chatID, textNotOwn, askPhoneKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, textNotOwn), askPhoneKeyboard(ctx))
 		return
 	}
 	op, err := b.link(ctx, m.From, chatID, m.Contact.PhoneNumber)
 	if err != nil {
 		slog.Error("telegram bot: link", "err", err)
-		b.sendText(ctx, chatID, "Ichki xato. Birozdan so‘ng urinib ko‘ring.", nil)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
 		return
 	}
 	if op == nil {
 		slog.Info("telegram bot: access denied", "tg_user_id", m.From.ID, "username", m.From.Username)
-		b.sendText(ctx, chatID, textNoAccess, removeKeyboard)
+		b.sendText(ctx, chatID, tr(ctx, textNoAccess), removeKeyboard)
 		return
 	}
 	slog.Info("telegram bot: operator linked", "user_id", op.UserID, "tg_user_id", m.From.ID)
-	b.sendText(ctx, chatID, fmt.Sprintf("✅ Xush kelibsiz, <b>%s</b>!\n\nMatchni tanlang — hisob, voqealar va taymlar shu yerdan boshqariladi. Sayt darhol yangilanadi.", html.EscapeString(op.Name)), menuKeyboard)
+	b.sendText(ctx, chatID, trf(ctx, "✅ Xush kelibsiz, <b>%s</b>!\n\nMatchni tanlang — hisob, voqealar va taymlar shu yerdan boshqariladi. Sayt darhol yangilanadi.", html.EscapeString(op.Name)), menuKeyboard(ctx))
 	b.showList(ctx, op, chatID, 0)
 }
 
@@ -110,6 +124,10 @@ func (b *Bot) onCallback(ctx context.Context, q *tgCallback) {
 		_ = b.tg.answer(ctx, q.ID, "", false)
 		return
 	}
+	if strings.HasPrefix(q.Data, cbLang) {
+		b.onLangCallback(ctx, q)
+		return
+	}
 	if b.mode == ModeMedia {
 		b.onMediaCallback(ctx, q)
 		return
@@ -118,14 +136,14 @@ func (b *Bot) onCallback(ctx context.Context, q *tgCallback) {
 	op, err := b.operatorFor(ctx, q.From.ID)
 	if err != nil {
 		slog.Error("telegram bot: access check", "err", err)
-		_ = b.tg.answer(ctx, q.ID, "Ichki xato", true)
+		_ = b.tg.answer(ctx, q.ID, tr(ctx, "Ichki xato"), true)
 		return
 	}
 	if op == nil {
 		b.unlink(ctx, q.From.ID)
 		b.dropSession(chatID)
-		_ = b.tg.answer(ctx, q.ID, "⛔ Ruxsat yo‘q", true)
-		_ = b.tg.edit(ctx, chatID, msgID, textNoAccess, &inlineKeyboard{Rows: [][]button{}})
+		_ = b.tg.answer(ctx, q.ID, tr(ctx, "⛔ Ruxsat yo‘q"), true)
+		_ = b.tg.edit(ctx, chatID, msgID, tr(ctx, textNoAccess), &inlineKeyboard{Rows: [][]button{}})
 		return
 	}
 	toast, alert, err := b.dispatch(ctx, op, chatID, msgID, q.Data)
@@ -178,7 +196,7 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		return b.pickPlayer(ctx, op, chatID, msgID, s, arg(1))
 
 	case "T": // minute button of older bot versions: the minute is automatic now
-		return "Daqiqa avtomatik — match soati bo‘yicha", false, nil
+		return tr(ctx, "Daqiqa avtomatik — match soati bo‘yicha"), false, nil
 
 	case "R":
 		return b.period(ctx, op, chatID, msgID, s, id, arg(2))
@@ -189,7 +207,7 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		if err != nil {
 			return "", false, err
 		}
-		text, kb := logScreen(d)
+		text, kb := logScreen(ctx, d)
 		return "", false, b.tg.edit(ctx, chatID, msgID, text, kb)
 
 	case "D":
@@ -200,16 +218,16 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		for _, e := range d.Events {
 			if e.ID == eid {
-				text := "🗑 <b>Voqeani o‘chirish?</b>\n\n" + eventLine(&d.Match, e) + "\n\nHisob va saytdagi lenta avtomatik yangilanadi."
+				text := trf(ctx, "🗑 <b>Voqeani o‘chirish?</b>\n\n%s\n\nHisob va saytdagi lenta avtomatik yangilanadi.", eventLine(ctx, &d.Match, e))
 				kb := &inlineKeyboard{Rows: [][]button{
-					{{Text: "✅ Ha, o‘chirish", Data: fmt.Sprintf("X:%d:%d", id, eid)}},
-					{{Text: "⬅️ Orqaga", Data: fmt.Sprintf("G:%d", id)}},
+					{{Text: tr(ctx, "✅ Ha, o‘chirish"), Data: fmt.Sprintf("X:%d:%d", id, eid)}},
+					{{Text: tr(ctx, "⬅️ Orqaga"), Data: fmt.Sprintf("G:%d", id)}},
 				}}
 				return "", false, b.tg.edit(ctx, chatID, msgID, text, kb)
 			}
 		}
-		text, kb := logScreen(d)
-		return "Voqea allaqachon o‘chirilgan", false, b.tg.edit(ctx, chatID, msgID, text, kb)
+		text, kb := logScreen(ctx, d)
+		return tr(ctx, "Voqea allaqachon o‘chirilgan"), false, b.tg.edit(ctx, chatID, msgID, text, kb)
 
 	case "X":
 		eid, _ := strconv.ParseInt(arg(2), 10, 64)
@@ -222,16 +240,16 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		if err != nil {
 			return "", false, err
 		}
-		text, kb := logScreen(d)
-		return "🗑 O‘chirildi", false, b.tg.edit(ctx, chatID, msgID, text, kb)
+		text, kb := logScreen(ctx, d)
+		return tr(ctx, "🗑 O‘chirildi"), false, b.tg.edit(ctx, chatID, msgID, text, kb)
 	}
-	return "Noma’lum tugma", false, nil
+	return tr(ctx, "Noma’lum tugma"), false, nil
 }
 
 func (b *Bot) startEvent(ctx context.Context, op *operator, chatID int64, msgID int, s *session, id int64, code string) (string, bool, error) {
 	k, ok := kindByCode(code)
 	if !ok {
-		return "Noma’lum hodisa", true, nil
+		return tr(ctx, "Noma’lum hodisa"), true, nil
 	}
 	d, err := b.loadMatch(ctx, op, id)
 	if err != nil {
@@ -241,7 +259,7 @@ func (b *Bot) startEvent(ctx context.Context, op *operator, chatID int64, msgID 
 	shootout := k.typ == "shootout_scored" || k.typ == "shootout_missed"
 	if !isLive(m) || m.Period == "HT" || shootout != (m.Period == "PEN") {
 		_ = b.showConsole(ctx, op, chatID, msgID, id, d)
-		return "Hozir bu hodisani kiritib bo‘lmaydi — pult yangilandi", true, nil
+		return tr(ctx, "Hozir bu hodisani kiritib bo‘lmaydi — pult yangilandi"), true, nil
 	}
 	side := s.side[id]
 	if side == "" {
@@ -264,18 +282,18 @@ func (b *Bot) startEvent(ctx context.Context, op *operator, chatID int64, msgID 
 		p.people = append(append([]person(nil), on...), bench...)
 	}
 	s.pending = p
-	text, kb := pickerScreen(d, p, b.now())
+	text, kb := pickerScreen(ctx, d, p, b.now())
 	return "", false, b.tg.edit(ctx, chatID, msgID, text, kb)
 }
 
 func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID int, s *session, raw string) (string, bool, error) {
 	p := s.pending
 	if p == nil || p.msgID != msgID {
-		return "Bu tugma eskirgan — pultni qayta oching", true, nil
+		return tr(ctx, "Bu tugma eskirgan — pultni qayta oching"), true, nil
 	}
 	idx, err := strconv.Atoi(raw)
 	if err != nil || idx < -1 || idx >= len(p.people) {
-		return "Bu tugma eskirgan", true, nil
+		return tr(ctx, "Bu tugma eskirgan"), true, nil
 	}
 	var chosen *person
 	if idx >= 0 {
@@ -289,7 +307,7 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 
 	if p.kind.typ == "sub" && p.out == nil {
 		if chosen == nil {
-			return "Kim chiqishini tanlang", true, nil
+			return tr(ctx, "Kim chiqishini tanlang"), true, nil
 		}
 		// step 2: who comes on — the bench, or the rest of the roster without a lineup
 		p.out = chosen
@@ -304,11 +322,11 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 			bench = rest
 		}
 		p.people = bench
-		text, kb := pickerScreen(d, p, b.now())
+		text, kb := pickerScreen(ctx, d, p, b.now())
 		return "", false, b.tg.edit(ctx, chatID, msgID, text, kb)
 	}
 	if p.kind.typ == "sub" && chosen == nil {
-		return "Kim kirishini tanlang", true, nil
+		return tr(ctx, "Kim kirishini tanlang"), true, nil
 	}
 
 	// the minute comes from the match clock at the moment the event is recorded
@@ -317,9 +335,9 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 	if !isLive(m) || m.Period == "HT" || shootout != (m.Period == "PEN") {
 		s.pending = nil
 		_ = b.showConsole(ctx, op, chatID, msgID, p.matchID, d)
-		return "Hozir bu hodisani kiritib bo‘lmaydi — pult yangilandi", true, nil
+		return tr(ctx, "Hozir bu hodisani kiritib bo‘lmaydi — pult yangilandi"), true, nil
 	}
-	minute, extra, _ := clock(m, b.now())
+	minute, extra, _ := clock(ctx, m, b.now())
 	if shootout {
 		minute, extra = 120, 0
 	}
@@ -337,7 +355,7 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 		return "", false, err
 	}
 	s.pending = nil
-	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(minute, extra), eventLabel[p.kind.typ], d.Match.teamName(p.side))
+	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(minute, extra), tr(ctx, eventLabel[p.kind.typ]), d.Match.teamName(ctx, p.side))
 	if chosen != nil {
 		toast += " · " + chosen.Name
 	}
@@ -352,27 +370,27 @@ func (b *Bot) period(ctx context.Context, op *operator, chatID int64, msgID int,
 			return "", false, err
 		}
 		m := &d.Match
-		text := fmt.Sprintf("🏁 <b>Matchni yakunlash?</b>\n\nYakuniy hisob: <b>%s %d:%d %s</b>", html.EscapeString(m.teamName("home")),
-			score(m.HomeScore), score(m.AwayScore), html.EscapeString(m.teamName("away")))
+		text := trf(ctx, "🏁 <b>Matchni yakunlash?</b>\n\nYakuniy hisob: <b>%s %d:%d %s</b>", html.EscapeString(m.teamName(ctx, "home")),
+			score(m.HomeScore), score(m.AwayScore), html.EscapeString(m.teamName(ctx, "away")))
 		if m.HomePen != nil && m.AwayPen != nil {
-			text += fmt.Sprintf("\nPenaltilar: %d:%d", *m.HomePen, *m.AwayPen)
+			text += trf(ctx, "\nPenaltilar: %d:%d", *m.HomePen, *m.AwayPen)
 		}
-		text += "\n\nYakunlangach, natija turnir jadvaliga tushadi."
+		text += tr(ctx, "\n\nYakunlangach, natija turnir jadvaliga tushadi.")
 		kb := &inlineKeyboard{Rows: [][]button{
-			{{Text: "🏁 Ha, yakunlash", Data: fmt.Sprintf("R:%d:FT!", id)}},
-			{{Text: "⬅️ Orqaga", Data: fmt.Sprintf("M:%d", id)}},
+			{{Text: tr(ctx, "🏁 Ha, yakunlash"), Data: fmt.Sprintf("R:%d:FT!", id)}},
+			{{Text: tr(ctx, "⬅️ Orqaga"), Data: fmt.Sprintf("M:%d", id)}},
 		}}
 		return "", false, b.tg.edit(ctx, chatID, msgID, text, kb)
 	}
 	to = strings.TrimSuffix(to, "!")
 	if _, ok := periodDone[to]; !ok {
-		return "Noma’lum davr", true, nil
+		return tr(ctx, "Noma’lum davr"), true, nil
 	}
 	var d matchDetail
 	if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/period", id), map[string]string{"period": to}, "", &d); err != nil {
 		return "", false, err
 	}
-	return "✅ " + periodDone[to], false, b.showConsole(ctx, op, chatID, msgID, id, &d)
+	return "✅ " + tr(ctx, periodDone[to]), false, b.showConsole(ctx, op, chatID, msgID, id, &d)
 }
 
 // ---------- screens ----------
@@ -401,10 +419,10 @@ func (b *Bot) showList(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		return err
 	}
-	text := "📋 <b>Faol matchlar</b>\nMatchni tanlang:"
+	text := tr(ctx, "📋 <b>Faol matchlar</b>\nMatchni tanlang:")
 	rows := [][]button{}
 	if len(list) == 0 {
-		text = "📋 <b>Faol matchlar yo‘q</b>\n\nMatch admin panelning «Matchlar» bo‘limida yaratiladi."
+		text = tr(ctx, "📋 <b>Faol matchlar yo‘q</b>\n\nMatch admin panelning «Matchlar» bo‘limida yaratiladi.")
 	}
 	for i, m := range list {
 		if i == 20 {
@@ -412,17 +430,17 @@ func (b *Bot) showList(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		var label string
 		if isLive(&m) {
-			_, _, c := clock(&m, b.now())
+			_, _, c := clock(ctx, &m, b.now())
 			if m.Period == "HT" {
-				c = "tanaffus"
+				c = tr(ctx, "tanaffus")
 			}
-			label = fmt.Sprintf("🔴 %s %d:%d %s · %s", m.teamName("home"), score(m.HomeScore), score(m.AwayScore), m.teamName("away"), c)
+			label = fmt.Sprintf("🔴 %s %d:%d %s · %s", m.teamName(ctx, "home"), score(m.HomeScore), score(m.AwayScore), m.teamName(ctx, "away"), c)
 		} else {
-			label = fmt.Sprintf("%s · %s — %s", fmtKickoff(m.KickoffAt), m.teamName("home"), m.teamName("away"))
+			label = fmt.Sprintf("%s · %s — %s", fmtKickoff(ctx, m.KickoffAt), m.teamName(ctx, "home"), m.teamName(ctx, "away"))
 		}
 		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("M:%d", m.ID)}})
 	}
-	rows = append(rows, []button{{Text: "🔄 Yangilash", Data: "L"}})
+	rows = append(rows, []button{{Text: tr(ctx, "🔄 Yangilash"), Data: "L"}})
 	return b.show(ctx, chatID, msgID, text, &inlineKeyboard{Rows: rows})
 }
 
@@ -437,6 +455,6 @@ func (b *Bot) showConsole(ctx context.Context, op *operator, chatID int64, msgID
 	if side == "" {
 		side = "home"
 	}
-	text, kb := consoleScreen(d, side, b.now)
+	text, kb := consoleScreen(ctx, d, side, b.now)
 	return b.show(ctx, chatID, msgID, text, kb)
 }

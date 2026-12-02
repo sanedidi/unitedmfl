@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/sanedidi/unitedmfl/backend/internal/auth"
+	"github.com/sanedidi/unitedmfl/backend/internal/botlang"
 )
 
 // Modes: the Live-pult bot (default) and the Media reja bot.
@@ -60,6 +61,7 @@ type Bot struct {
 
 	mu       sync.Mutex
 	sessions map[int64]*session // by chat id; lost on restart, which only resets the picker
+	langs    map[int64]string   // chat id → picked language ("" — never picked), cache of tg_bot_lang
 }
 
 // session is the per-chat console state.
@@ -100,7 +102,7 @@ func New(o Options) *Bot {
 	return &Bot{
 		mode: mode,
 		tg:   newClient(o.APIURL, o.Token), botID: botIDFromToken(o.Token), db: o.DB, tokens: o.Tokens, roles: o.Roles, api: o.API,
-		now: time.Now, sessions: map[int64]*session{},
+		now: time.Now, sessions: map[int64]*session{}, langs: map[int64]string{},
 	}
 }
 
@@ -111,21 +113,13 @@ func (b *Bot) Run(ctx context.Context) {
 	if err := b.tg.call(ctx, "deleteWebhook", map[string]any{}, nil); err != nil {
 		slog.Warn("telegram deleteWebhook", "err", err)
 	}
-	commands := []map[string]string{
-		{"command": "matches", "description": "Faol matchlar"},
-		{"command": "start", "description": "Boshlash"},
-		{"command": "logout", "description": "Botdan chiqish"},
-	}
 	if b.mode == ModeMedia {
-		commands = []map[string]string{
-			{"command": "reja", "description": "Jamoa media rejasi"},
-			{"command": "tekshiruv", "description": "Tekshiruv (moderator)"},
-			{"command": "start", "description": "Boshlash"},
-			{"command": "logout", "description": "Botdan chiqish"},
-		}
 		go b.runMedia(ctx) // outbox and reminders
 	}
-	_ = b.tg.call(ctx, "setMyCommands", map[string]any{"commands": commands}, nil)
+	// the default menu, and the Russian one for Telegram clients in Russian
+	// (a chat that picked a language gets its own menu, see setLang)
+	_ = b.tg.call(ctx, "setMyCommands", map[string]any{"commands": b.commands(botlang.UZ)}, nil)
+	_ = b.tg.call(ctx, "setMyCommands", map[string]any{"commands": b.commands(botlang.RU), "language_code": "ru"}, nil)
 	var me tgUser
 	if err := b.tg.call(ctx, "getMe", map[string]any{}, &me); err != nil {
 		slog.Error("telegram bot: getMe failed, check TELEGRAM_BOT_TOKEN", "err", err)
@@ -168,9 +162,14 @@ func (b *Bot) safeHandle(ctx context.Context, u tgUpdate) {
 	defer cancel()
 	switch {
 	case u.CallbackQuery != nil:
+		if m := u.CallbackQuery.Message; m != nil {
+			l, _ := b.chatLang(hctx, m.Chat.ID)
+			hctx = withLang(hctx, l)
+		}
 		b.onCallback(hctx, u.CallbackQuery)
 	case u.Message != nil:
-		b.onMessage(hctx, u.Message)
+		l, _ := b.chatLang(hctx, u.Message.Chat.ID)
+		b.onMessage(withLang(hctx, l), u.Message)
 	}
 }
 

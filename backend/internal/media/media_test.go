@@ -74,7 +74,7 @@ func TestStateAndDays(t *testing.T) {
 }
 
 func TestReportTexts(t *testing.T) {
-	if got := ReportTexts(nil, "2026-11-29"); got != nil {
+	if got := ReportTexts("uz", nil, "2026-11-29"); got != nil {
 		t.Fatalf("no plans: %v", got)
 	}
 	rows := []TeamProgress{
@@ -85,7 +85,7 @@ func TestReportTexts(t *testing.T) {
 		{PlanID: 2, GroupCode: "C", FinalDate: "2026-12-05", Team: "Epsilon", Total: 7}, // its first task is still ahead
 		{PlanID: 3, GroupCode: "D", FinalDate: "2026-12-06", Team: "Zeta", Total: 7},
 	}
-	parts := ReportTexts(rows, "2026-11-29")
+	parts := ReportTexts("uz", rows, "2026-11-29")
 	if len(parts) != 1 {
 		t.Fatalf("parts: %d", len(parts))
 	}
@@ -103,7 +103,7 @@ func TestReportTexts(t *testing.T) {
 			many = append(many, TeamProgress{PlanID: int64(i + 1), GroupCode: "G", FinalDate: "2026-11-27", Team: team, Done: 2, Total: 7, Overdue: 3, Review: 1, Started: true})
 		}
 	}
-	parts = ReportTexts(many, "2026-11-29")
+	parts = ReportTexts("uz", many, "2026-11-29")
 	if len(parts) < 2 {
 		t.Fatalf("long report in one message: %d bytes", len(parts[0]))
 	}
