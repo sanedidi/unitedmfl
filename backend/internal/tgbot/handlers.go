@@ -283,7 +283,7 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/red-ball", id), map[string]any{}, "", &nd); err != nil {
 			return "", false, err
 		}
-		return tr(ctx, "🔴 Qizil to‘p maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+		return tr(ctx, "🔴 Power ball maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
 
 	case "X":
 		eid, _ := strconv.ParseInt(arg(2), 10, 64)

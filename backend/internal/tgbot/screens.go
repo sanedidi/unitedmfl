@@ -51,7 +51,7 @@ func header(ctx context.Context, m *match, now time.Time) string {
 		}
 		sb.WriteString("\n")
 		if m.redBall(now) {
-			sb.WriteString(tr(ctx, "🔴 <b>QIZIL TO‘P</b> · har bir gol = 2 gol\n"))
+			sb.WriteString(tr(ctx, "🔴 <b>POWER BALL</b> · har bir gol = 2 gol\n"))
 		}
 	}
 	if m.HomePen != nil && m.AwayPen != nil {
@@ -125,7 +125,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 			rows = append(rows, []button{{Text: tr(ctx, "🃏 Secret card — kartalarni tanlash"), Data: fmt.Sprintf("K:%d", m.ID)}})
 		}
 		if m.redBall(now()) && m.RedBallAckHalf < m.halfNo() {
-			rows = append(rows, []button{{Text: tr(ctx, "🔴 Qizil to‘p tashlandi"), Data: fmt.Sprintf("B:%d", m.ID)}})
+			rows = append(rows, []button{{Text: tr(ctx, "🔴 Power ball tashlandi"), Data: fmt.Sprintf("B:%d", m.ID)}})
 		}
 		if m.ClockStartedAt == nil {
 			rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
@@ -193,7 +193,7 @@ func pickerScreen(ctx context.Context, d *matchDetail, p *pending, now time.Time
 		sb.WriteString(tr(ctx, "<i>Gol raqib jamoasi hisobiga yoziladi.</i>\n"))
 	}
 	if isGoal(p.kind.typ) && m.redBall(now) {
-		sb.WriteString(tr(ctx, "🔴 <b>Qizil to‘p:</b> gol 2 gol bo‘lib yoziladi.\n"))
+		sb.WriteString(tr(ctx, "🔴 <b>Power ball:</b> gol 2 gol bo‘lib yoziladi.\n"))
 	}
 	sb.WriteString("\n" + prompt)
 	if len(p.people) == 0 {

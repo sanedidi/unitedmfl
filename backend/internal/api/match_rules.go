@@ -344,7 +344,7 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "red_ball", "Qizil to‘p faqat taym davomida"))
+		httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "red_ball", "Power ball faqat taym davomida"))
 		return
 	}
 	s.audit(r, "red_ball", "match", id, nil)

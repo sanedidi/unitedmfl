@@ -594,7 +594,7 @@ var ruMessages = map[string]string{
 	"Taymer hozir ishlamayapti — taym boshlanmagan yoki allaqachon to‘xtatilgan": "Таймер сейчас не идёт — тайм не начат или уже остановлен",
 	"Secret card faqat taym davomida":                                            "Secret card — только во время тайма",
 	"Avval ikkala jamoaga karta tanlang":                                         "Сначала выберите карту для обеих команд",
-	"Qizil to‘p faqat taym davomida":                                             "Красный мяч — только во время тайма",
+	"Power ball faqat taym davomida":                                             "Power ball — только во время тайма",
 	"pause yoki resume":                                                          "pause или resume",
 	"plus, freeze, penalty yoki blank":                                           "plus, freeze, penalty или blank",
 	"1 yoki 2":                                                                   "1 или 2",

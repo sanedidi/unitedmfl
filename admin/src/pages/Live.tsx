@@ -377,13 +377,13 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
     <div className="stack" style={{ gap: 12 }}>
       {redOn && !acked && (
         <div className="card card-pad stack" style={{ background: "var(--red-500)", color: "#fff", borderColor: "var(--red-500)", gap: 10 }}>
-          <b style={{ fontSize: 20 }}>🔴 {tx("Qizil to‘pni maydonga tashlang!")}</b>
+          <b style={{ fontSize: 20 }}>🔴 {tx("Power ballni maydonga tashlang!")}</b>
           <span>{tx("Oxirgi {0} daqiqa: har bir gol 2 gol hisoblanadi.", redMin)}</span>
-          <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("Qizil to‘p tashlandi"))}>✅ {tx("Tashlandi")}</button>
+          <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("Power ball tashlandi"))}>✅ {tx("Tashlandi")}</button>
         </div>
       )}
-      {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Qizil to‘p o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}
-      {redSoon && <div className="card card-pad small">⏳ {tx("Qizil to‘pga {0} qoldi — tayyorlaning", mmss(redAt - t))}</div>}
+      {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Power ball o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}
+      {redSoon && <div className="card card-pad small">⏳ {tx("Power ballga {0} qoldi — tayyorlaning", mmss(redAt - t))}</div>}
 
       {cardAt > 0 && !stage && !cardDone && t < cardAt && t >= cardAt - 60 && (
         <div className="card card-pad small">🃏 {tx("Secret card {0} dan keyin: taymer o‘zi to‘xtaydi", mmss(cardAt - t))}</div>

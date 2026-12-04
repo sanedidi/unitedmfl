@@ -30,8 +30,8 @@ const STEPS: Step[] = [
   { at: 40, label: "Kartalar ekranda", kind: "live", cards: true, build: (_, s) => ({ period: "1H", clock_started_at: null, clock_offset_sec: 420, sc_stage: "show", sc_half: 1, sc_show_at: new Date(s).toISOString() }) },
   { at: 72, label: "O‘yin davom etmoqda", kind: "live", cards: true, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(7 * 60)(s) }) },
   { at: 76, label: "Media persona goli ×2", kind: "live", cards: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(7 * 60 + 4)(s) }) },
-  { at: 88, label: "Qizil to‘p yaqinlashmoqda", kind: "live", cards: true, used: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(16 * 60 + 42)(s) }) },
-  { at: 116, label: "Qizil to‘p + media persona · GOL ×3", kind: "live", cards: true, used: true, goals: 2, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(17 * 60 + 10)(s) }) },
+  { at: 88, label: "Power ball yaqinlashmoqda", kind: "live", cards: true, used: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(16 * 60 + 42)(s) }) },
+  { at: 116, label: "Power ball + media persona · GOL ×3", kind: "live", cards: true, used: true, goals: 2, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(17 * 60 + 10)(s) }) },
   { at: 130, label: "Tanaffus", kind: "live", cards: true, used: true, goals: 2, build: () => ({ status: "halftime", period: "HT", clock_started_at: null, clock_offset_sec: H * 60, sc_half: 1 }) },
   { at: 136, label: "Yakunlandi", kind: "ft", cards: true, used: true, goals: 2, build: () => ({ status: "finished", period: "FT", clock_started_at: null, clock_offset_sec: 2 * H * 60, sc_half: 2 }) },
 ];

@@ -362,14 +362,14 @@ func TestOperatorFlow(t *testing.T) {
 	mustExec(`UPDATE matches SET clock_started_at = now() - interval '610 seconds' WHERE id=$1`, m2)
 	b.Notify(ctx, m2, 1, "red_now")
 	txt, kb = lastText(t, fake.take(), "sendMessage")
-	if !strings.Contains(txt, "Qizil to‘pni maydonga tashlang") || !strings.Contains(kb, "B:"+mid2) {
+	if !strings.Contains(txt, "Power ballni maydonga tashlang") || !strings.Contains(kb, "B:"+mid2) {
 		t.Fatalf("red ball alert: %s %s", txt, kb)
 	}
 	txt, kb = lastText(t, cb(opTG, "M:"+mid2), "editMessageText")
-	if !strings.Contains(txt, "QIZIL TO‘P") || !strings.Contains(kb, "Gol ×2") || !strings.Contains(kb, "B:"+mid2) {
+	if !strings.Contains(txt, "POWER BALL") || !strings.Contains(kb, "Gol ×2") || !strings.Contains(kb, "B:"+mid2) {
 		t.Fatalf("red ball console: %s %s", txt, kb)
 	}
-	if a := answers(cb(opTG, "B:"+mid2)); !strings.Contains(a, "Qizil to‘p maydonda") {
+	if a := answers(cb(opTG, "B:"+mid2)); !strings.Contains(a, "Power ball maydonda") {
 		t.Fatalf("red ball ack: %s", a)
 	}
 	cb(opTG, "S:"+mid2+":h")

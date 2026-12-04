@@ -15,7 +15,7 @@ export const CARD_POSTER = (c: SecretCard) => `/tablo/card-${c}.jpg`;
 /** «soon» banners start this many seconds before the moment; the full-screen countdown — 5 s. */
 export const BANNER_LEAD = 20;
 export const COUNTDOWN_LEAD = 5;
-/** the red «QIZIL TO‘P!» screen lasts this long */
+/** the red «POWER BALL!» screen lasts this long */
 export const RED_FLASH = 6;
 /** after this many seconds since «Ekranga chiqarish» the videos are over on every screen */
 export const SHOW_WINDOW = 30;

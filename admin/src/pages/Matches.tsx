@@ -149,8 +149,8 @@ function MatchForm({ detail, mode, onSaved }: { detail?: MatchDetail; mode: "mai
     { name: "show_in_hero", label: tx("Bosh sahifadagi «Yaqin matchlar»da"), type: "bool" },
     { name: "half_minutes", label: tx("Taym davomiyligi, daqiqa"), type: "number", hint: tx("Yangi mavsum: 20") },
     { name: "card_minute", label: tx("Secret card daqiqasi"), type: "number", hint: tx("Har taymning shu daqiqasida taymer to‘xtaydi; 0 — o‘chiq") },
-    { name: "red_ball_minutes", label: tx("Qizil to‘p, oxirgi daqiqalar"), type: "number", hint: tx("Shu daqiqalarda har bir gol 2 gol; 0 — o‘chiq") },
-    { name: "media_goal_bonus", label: tx("Media persona goli ×2"), type: "bool", hint: tx("Media persona urgan gol 2 ta, qizil to‘p paytida 3 ta hisoblanadi") },
+    { name: "red_ball_minutes", label: tx("Power ball, oxirgi daqiqalar"), type: "number", hint: tx("Shu daqiqalarda har bir gol 2 gol; 0 — o‘chiq") },
+    { name: "media_goal_bonus", label: tx("Media persona goli ×2"), type: "bool", hint: tx("Media persona urgan gol 2 ta, power ball paytida 3 ta hisoblanadi") },
     { name: "banner_url", label: tx("Match banneri"), type: "image" },
     { name: "notes", label: tx("Ichki izoh"), type: "textarea" },
   ];
