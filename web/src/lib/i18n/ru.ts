@@ -661,4 +661,12 @@ export const ru: Record<string, string> = {
   "Penalti": "Пенальти",
   "Bo‘sh karta": "Пустая карта",
   "MEDIA O‘YINCHI GOLI": "ГОЛ МЕДИА-ИГРОКА",
+  "Media penalti: {0} +1 gol": "Медиа-пенальти: {0} +1 гол",
+  "Media penalti: durang": "Медиа-пенальти: ничья",
+  "MEDIA PENALTI": "МЕДИА-ПЕНАЛЬТИ",
+  "Har bir jamoa 3 tadan uradi · g‘olib asosiy hisobga +1 gol oladi": "Каждая команда бьёт по 3 · победитель получает +1 гол к основному счёту",
+  "Asosiy hisob": "Основной счёт",
+  "{0} YUTDI!": "{0} ПОБЕДИЛ!",
+  "DURANG": "НИЧЬЯ",
+  "Hech kimga gol qo‘shilmaydi": "Гол никому не добавляется",
 };

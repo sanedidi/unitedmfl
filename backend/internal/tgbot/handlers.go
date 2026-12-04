@@ -285,6 +285,41 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		return tr(ctx, "🔴 Power ball maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
 
+	case "Q": // the media penalty: s start, h1/h0/a1/a0 a kick, u undo, f finish
+		var path string
+		var body any = map[string]any{}
+		switch a := arg(2); a {
+		case "s":
+			path = "start"
+		case "u":
+			path = "undo"
+		case "f":
+			path = "finish"
+		case "h1", "h0", "a1", "a0":
+			side := map[byte]string{'h': "home", 'a': "away"}[a[0]]
+			path, body = "kick", map[string]any{"side": side, "scored": a[1] == '1'}
+		default:
+			return tr(ctx, "Noma’lum tugma"), false, nil
+		}
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/media-penalty/%s", id, path), body, "", &nd); err != nil {
+			return "", false, err
+		}
+		toast := tr(ctx, "🎯 Media penalti boshlandi")
+		switch {
+		case nd.Match.MpStage == "done" && path != "undo":
+			toast = mpResult(ctx, &nd.Match)
+			toast = strings.NewReplacer("<b>", "", "</b>", "").Replace(toast)
+		case path == "undo":
+			toast = tr(ctx, "↩️ Oxirgi zarba bekor qilindi")
+		case path == "kick":
+			toast = tr(ctx, "✅ Gol")
+			if arg(2)[1] == '0' {
+				toast = tr(ctx, "❌ O‘tkazdi")
+			}
+		}
+		return toast, false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+
 	case "X":
 		eid, _ := strconv.ParseInt(arg(2), 10, 64)
 		err := b.call(ctx, op, http.MethodDelete, fmt.Sprintf("/api/v1/admin/matches/%d/events/%d", id, eid), nil, "", nil)

@@ -295,6 +295,7 @@ export function LiveConsolePage() {
       </div>
 
       {live && <RulesPanel d={d} offset={offset.current} rule={rule} />}
+      {m.period === "HT" && <MediaPenaltyPanel d={d} rule={rule} />}
 
       {live && (
         <>
@@ -352,6 +353,55 @@ export function LiveConsolePage() {
         <EventSheet action={action} side={side} team={side === "home" ? m.home?.name || "" : m.away?.name || ""} clock={clock} lineup={lineup} squad={squad} shootout={pens}
           onClose={() => setAction(null)} onSubmit={submit} />
       )}
+    </div>
+  );
+}
+
+/** The media penalty at half time: 3 kicks each, the winner gets +1 goal. */
+function MediaPenaltyPanel({ d, rule }: { d: MatchDetail; rule: (path: string, body: unknown, label?: string) => void }) {
+  const m = d.match;
+  const stage = m.mp_stage || "";
+  const kicks = d.media_penalties || [];
+  const of = (side: "home" | "away") => kicks.filter((k) => k.side === side);
+  const winner = m.mp_winner === "home" ? m.home?.name : m.mp_winner === "away" ? m.away?.name : "";
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h3>🎯 {tx("Media penalti")}</h3>
+        {stage === "on" && <span className="badge live">{tx("Davom etmoqda")}</span>}
+        {stage === "done" && <span className="badge">{tx("Tugadi")}</span>}
+      </div>
+      <div className="card-pad stack" style={{ gap: 12 }}>
+        {!stage && <div className="small muted">{tx("Har bir jamoa 3 tadan uradi; ko‘p urgan jamoa asosiy hisobga +1 gol oladi, durangda hech kim olmaydi.")}</div>}
+        {stage && (["home", "away"] as const).map((side) => {
+          const team = side === "home" ? m.home : m.away;
+          const list = of(side);
+          return (
+            <div key={side} className="stack" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Crest team={team} size={20} />
+                <b className="grow">{team?.name}</b>
+                <span className="tnum" style={{ fontSize: 18 }}>{[0, 1, 2].map((i) => (list[i] ? (list[i].scored ? "✅" : "❌") : "⬜")).join(" ")}</span>
+                <b className="tnum" style={{ width: 24, textAlign: "right" }}>{list.filter((k) => k.scored).length}</b>
+              </div>
+              {stage === "on" && list.length < 3 && (
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn btn-primary grow" onClick={() => rule("/media-penalty/kick", { side, scored: true })}>✅ {tx("Urdi")}</button>
+                  <button className="btn grow" onClick={() => rule("/media-penalty/kick", { side, scored: false })}>❌ {tx("O‘tkazdi")}</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {stage === "done" && <div><b>{winner ? tx("🏆 {0} yutdi — asosiy hisobga +1 gol", winner) : tx("🤝 Durang — hech kimga gol qo‘shilmaydi")}</b></div>}
+        {!stage && <button className="btn btn-lg btn-block btn-primary" onClick={() => rule("/media-penalty/start", {}, tx("Media penalti boshlandi"))}>🎯 {tx("Media penaltini boshlash")}</button>}
+        {stage && (
+          <div className="row" style={{ gap: 8 }}>
+            {kicks.length > 0 && <button className="btn grow" onClick={() => rule("/media-penalty/undo", {}, tx("Oxirgi zarba bekor qilindi"))}>↩️ {tx("Oxirgisini bekor qilish")}</button>}
+            {stage === "on" && <button className="btn grow" onClick={() => rule("/media-penalty/finish", {})}>🏁 {tx("Yakunlash")}</button>}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

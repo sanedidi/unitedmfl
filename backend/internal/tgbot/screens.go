@@ -80,6 +80,32 @@ func newestFirst(evs []event) []event {
 }
 
 // cardsLine lists the Secret cards of the match: «🃏 1-taym: A1 — +1 O‘yinchi · …».
+// mpLine: the media penalty series — kicks of each team and the result.
+func mpLine(ctx context.Context, d *matchDetail) string {
+	m := &d.Match
+	if m.MpStage == "" {
+		return ""
+	}
+	_, hg, hm := d.mpTally("home")
+	_, ag, am := d.mpTally("away")
+	var sb strings.Builder
+	sb.WriteString(tr(ctx, "\n🎯 <b>Media penalti</b>\n"))
+	sb.WriteString(fmt.Sprintf("%s %s <b>%d</b>\n", hm, esc(m.teamName(ctx, "home")), hg))
+	sb.WriteString(fmt.Sprintf("%s %s <b>%d</b>\n", am, esc(m.teamName(ctx, "away")), ag))
+	if m.MpStage == "done" {
+		sb.WriteString(mpResult(ctx, m) + "\n")
+	}
+	return sb.String()
+}
+
+func mpResult(ctx context.Context, m *match) string {
+	switch m.MpWinner {
+	case "home", "away":
+		return trf(ctx, "🏆 <b>%s</b> yutdi — asosiy hisobga +1 gol", esc(m.teamName(ctx, m.MpWinner)))
+	}
+	return tr(ctx, "🤝 Durang — hech kimga gol qo‘shilmaydi")
+}
+
 func cardsLine(ctx context.Context, d *matchDetail) string {
 	var sb strings.Builder
 	for half := 1; half <= 2; half++ {
@@ -105,6 +131,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 	var sb strings.Builder
 	sb.WriteString(header(ctx, m, now()))
 	sb.WriteString(cardsLine(ctx, d))
+	sb.WriteString(mpLine(ctx, d))
 
 	evs := newestFirst(d.Events)
 	if len(evs) > 0 {
@@ -129,6 +156,32 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 		}
 		if m.ClockStartedAt == nil {
 			rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
+		}
+	}
+	// the media penalty series at half time
+	if m.Period == "HT" {
+		switch m.MpStage {
+		case "":
+			rows = append(rows, []button{{Text: tr(ctx, "🎯 Media penaltini boshlash"), Data: fmt.Sprintf("Q:%d:s", m.ID)}})
+		case "on":
+			for _, side := range []string{"home", "away"} {
+				if kicks, _, _ := d.mpTally(side); kicks < 3 {
+					c := side[:1]
+					rows = append(rows, []button{
+						{Text: trf(ctx, "✅ %s urdi", m.teamName(ctx, side)), Data: fmt.Sprintf("Q:%d:%s1", m.ID, c)},
+						{Text: trf(ctx, "❌ %s o‘tkazdi", m.teamName(ctx, side)), Data: fmt.Sprintf("Q:%d:%s0", m.ID, c)},
+					})
+				}
+			}
+			row := []button{{Text: tr(ctx, "🏁 Yakunlash"), Data: fmt.Sprintf("Q:%d:f", m.ID)}}
+			if len(d.MediaPenalties) > 0 {
+				row = append([]button{{Text: tr(ctx, "↩️ Oxirgisini bekor qilish"), Data: fmt.Sprintf("Q:%d:u", m.ID)}}, row...)
+			}
+			rows = append(rows, row)
+		case "done":
+			if len(d.MediaPenalties) > 0 {
+				rows = append(rows, []button{{Text: tr(ctx, "↩️ Oxirgi zarbani bekor qilish"), Data: fmt.Sprintf("Q:%d:u", m.ID)}})
+			}
 		}
 	}
 	if isLive(m) && m.Period != "HT" {

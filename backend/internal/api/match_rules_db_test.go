@@ -14,6 +14,28 @@ import (
 	"github.com/sanedidi/unitedmfl/backend/internal/db"
 )
 
+func TestMediaPenaltyDecide(t *testing.T) {
+	cases := []struct {
+		hk, hg, ak, ag int
+		done           bool
+		winner         string
+	}{
+		{1, 1, 1, 0, false, ""},
+		{2, 2, 2, 0, true, "home"}, // away can reach 1 at most
+		{3, 3, 2, 1, true, "home"},
+		{2, 0, 2, 2, true, "away"},
+		{3, 2, 3, 2, true, "draw"},
+		{3, 1, 3, 2, true, "away"},
+		{3, 2, 2, 1, false, ""}, // away can still make it 2:2
+	}
+	for _, c := range cases {
+		done, w := mpDecide(c.hk, c.hg, c.ak, c.ag)
+		if done != c.done || w != c.winner {
+			t.Errorf("mpDecide(%d/%d, %d/%d) = %v %q, want %v %q", c.hg, c.hk, c.ag, c.ak, done, w, c.done, c.winner)
+		}
+	}
+}
+
 func TestGoalValue(t *testing.T) {
 	cases := []struct {
 		typ                   string
@@ -264,8 +286,45 @@ func TestMatchRules(t *testing.T) {
 	if st := get(); st.Offset != 1200 {
 		t.Fatalf("HT offset: %+v", st)
 	}
+	// the media penalty at half time: 2:0 after two kicks each — decided, home +1
+	before := get().Home
+	if c, _ := call("POST", "/media-penalty/kick", map[string]any{"side": "home", "scored": true}); c != 409 {
+		t.Fatalf("kick before start: %d", c)
+	}
+	if c, _ := call("POST", "/media-penalty/start", nil); c != 200 {
+		t.Fatalf("media penalty start: %d", c)
+	}
+	for _, k := range []struct {
+		side   string
+		scored bool
+	}{{"home", true}, {"away", false}, {"home", true}, {"away", false}} {
+		if c, out := call("POST", "/media-penalty/kick", map[string]any{"side": k.side, "scored": k.scored}); c != 200 {
+			t.Fatalf("kick %v: %d %v", k, c, out)
+		}
+	}
+	var mpStage, mpWinner string
+	must(conn.QueryRow(`SELECT mp_stage, mp_winner FROM matches WHERE id=$1`, matchID).Scan(&mpStage, &mpWinner))
+	if mpStage != "done" || mpWinner != "home" || get().Home != before+1 {
+		t.Fatalf("media penalty decided early: %s %s %+v", mpStage, mpWinner, get())
+	}
+	// a mistake: the last kick back — the series is open again, the point goes
+	if c, _ := call("POST", "/media-penalty/undo", nil); c != 200 {
+		t.Fatalf("undo: %d", c)
+	}
+	must(conn.QueryRow(`SELECT mp_stage, mp_winner FROM matches WHERE id=$1`, matchID).Scan(&mpStage, &mpWinner))
+	if mpStage != "on" || get().Home != before {
+		t.Fatalf("undo: %s %+v", mpStage, get())
+	}
+	// the away team scores now: 2:1, one kick each left — the 2nd half ends the series: home leads
+	if c, _ := call("POST", "/media-penalty/kick", map[string]any{"side": "away", "scored": true}); c != 200 {
+		t.Fatal("away kick")
+	}
 	if c, _ := call("POST", "/period", map[string]string{"period": "2H"}); c != 200 {
 		t.Fatal("2H")
+	}
+	must(conn.QueryRow(`SELECT mp_stage, mp_winner FROM matches WHERE id=$1`, matchID).Scan(&mpStage, &mpWinner))
+	if mpStage != "done" || mpWinner != "home" || get().Home != before+1 {
+		t.Fatalf("2H closes the media penalty: %s %s %+v", mpStage, mpWinner, get())
 	}
 	at(1200 + 421)
 	tick()

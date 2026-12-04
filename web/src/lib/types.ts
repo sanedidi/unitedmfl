@@ -53,6 +53,10 @@ export type Match = {
   card_minute?: number;
   red_ball_minutes?: number;
   media_goal_bonus?: boolean;
+  // the media penalty series at half time
+  mp_stage?: "" | "on" | "done";
+  mp_winner?: "" | "home" | "away" | "draw";
+  mp_done_at?: string | null;
   /** the clock is stopped inside a half (clock_offset_sec holds the time) */
   clock_paused?: boolean;
   /** Secret card break: "pick" — cards are being chosen, "show" — videos on the big screen */
@@ -144,6 +148,7 @@ export type MatchDetail = {
   server_time: string;
   /** Secret cards of the match (season 2 rules) */
   cards?: MatchCard[];
+  media_penalties?: { id: number; side: "home" | "away"; scored: boolean }[];
 };
 
 export type StandingRow = {

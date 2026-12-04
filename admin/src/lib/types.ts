@@ -31,6 +31,9 @@ export type Match = {
   card_minute?: number;
   red_ball_minutes?: number;
   media_goal_bonus?: boolean;
+  mp_stage?: "" | "on" | "done";
+  mp_winner?: "" | "home" | "away" | "draw";
+  mp_done_at?: string | null;
   clock_paused?: boolean;
   sc_stage?: "" | "pick" | "show";
   sc_half?: number;
@@ -72,6 +75,7 @@ export type MatchDetail = {
   officials: { id: number; side: string; role: string; name: string }[];
   protocol_pdf: string | null;
   cards?: MatchCard[];
+  media_penalties?: { id: number; side: "home" | "away"; scored: boolean }[];
   server_time: string;
   row?: MatchRow;
 };

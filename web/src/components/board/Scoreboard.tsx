@@ -339,11 +339,25 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
 
   if (goal) return <GoalScreen m={m} g={goal} />;
 
+  if (m.period === "HT" && m.mp_stage === "on") return <MediaPenaltyScreen d={d} />;
+  if (m.period === "HT" && m.mp_stage === "done" && m.mp_done_at && now - new Date(m.mp_done_at).getTime() < MP_RESULT * 1000)
+    return <MediaPenaltyResult d={d} />;
+
   if (m.period === "HT") {
     return (
       <div className="tb-screen">
         <TopBar m={m} badge={tx("TANAFFUS")} badgeKind="plain" />
-        <Main m={m} d={d} center={<><span className="tb-pill dark">{tx("TANAFFUS")}</span><Score m={m} /></>} />
+        <Main
+          m={m}
+          d={d}
+          center={
+            <>
+              <span className="tb-pill dark">{tx("TANAFFUS")}</span>
+              <Score m={m} />
+              {m.mp_stage === "done" && <div className="tb-mp-note">{mpNote(m, tx)}</div>}
+            </>
+          }
+        />
         <Events d={d} />
       </div>
     );
@@ -415,6 +429,92 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
         awayChip={pick ? wait("away") : chip("away")}
       />
       <Events d={d} />
+    </div>
+  );
+}
+
+// ---------- media penalty (half time) ----------
+
+/** the result screen stays this long after the series ends */
+const MP_RESULT = 15;
+
+function mpTally(d: MatchDetail, side: "home" | "away") {
+  const kicks = (d.media_penalties || []).filter((k) => k.side === side);
+  return { kicks, goals: kicks.filter((k) => k.scored).length };
+}
+
+function mpNote(m: Match, tx: ReturnType<typeof useT>) {
+  if (m.mp_winner === "home" || m.mp_winner === "away") {
+    const t = m.mp_winner === "home" ? m.home : m.away;
+    return tx("Media penalti: {0} +1 gol", t?.name || "");
+  }
+  return tx("Media penalti: durang");
+}
+
+function MediaPenaltyScreen({ d }: { d: MatchDetail }) {
+  const tx = useT();
+  const m = d.match;
+  const h = mpTally(d, "home");
+  const a = mpTally(d, "away");
+  const col = (side: "home" | "away", t: ReturnType<typeof mpTally>) => {
+    const team = side === "home" ? m.home : m.away;
+    return (
+      <div className="tb-mp-col">
+        <TeamCrest team={team} size={200} />
+        <div className="tb-mp-team">{team?.name || ""}</div>
+        <div className="tb-mp-kicks">
+          {[0, 1, 2].map((i) => {
+            const k = t.kicks[i];
+            return (
+              <span key={k ? k.id : `e${i}`} className={`tb-mp-kick${k ? (k.scored ? " in" : " out") : ""}`}>
+                {k ? (k.scored ? "✓" : "✕") : ""}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div className="tb-screen">
+      <TopBar m={m} badge={tx("MEDIA PENALTI")} badgeKind="live" />
+      <div className="tb-mp-head">
+        <div className="tb-mp-title">{tx("MEDIA PENALTI")}</div>
+        <div className="tb-mp-sub">{tx("Har bir jamoa 3 tadan uradi · g‘olib asosiy hisobga +1 gol oladi")}</div>
+      </div>
+      <div className="tb-mp-main">
+        {col("home", h)}
+        <div className="tb-mp-score">{h.goals} : {a.goals}</div>
+        {col("away", a)}
+      </div>
+      <div className="tb-mp-foot">{tx("Asosiy hisob")} <b>{m.home_score ?? 0} : {m.away_score ?? 0}</b></div>
+    </div>
+  );
+}
+
+function MediaPenaltyResult({ d }: { d: MatchDetail }) {
+  const tx = useT();
+  const m = d.match;
+  const h = mpTally(d, "home");
+  const a = mpTally(d, "away");
+  const win = m.mp_winner === "home" || m.mp_winner === "away";
+  const team = m.mp_winner === "home" ? m.home : m.mp_winner === "away" ? m.away : null;
+  return (
+    <div className={`tb-screen tb-mp-result${win ? "" : " draw"}`}>
+      <div className="tb-mp-rk">{tx("MEDIA PENALTI")}  ·  {h.goals} : {a.goals}</div>
+      {win ? (
+        <>
+          <TeamCrest team={team} size={200} />
+          <div className="tb-mp-rt">{tx("{0} YUTDI!", (team?.name || "").toUpperCase())}</div>
+          <div className="tb-mp-plus">+1 GOL</div>
+        </>
+      ) : (
+        <>
+          <div className="tb-mp-rt">{tx("DURANG")}</div>
+          <div className="tb-mp-rs">{tx("Hech kimga gol qo‘shilmaydi")}</div>
+        </>
+      )}
+      <MiniScore m={m} />
     </div>
   );
 }

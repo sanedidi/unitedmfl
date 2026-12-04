@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Match, MatchCard, MatchDetail, MatchEvent, TeamRef } from "@/lib/types";
 
 /**
- * /tablo?demo=1 — every screen of the board in one loop on a made-up match:
+ * /tablo?demo=1 — every screen of the board in one loop on a made-up match
+ * (&t=<seconds> starts it at that moment):
  * nothing is read from or written to a real match. → / Space skips to the next
  * step, ← goes back.
  */
@@ -17,6 +18,7 @@ type Step = {
   goals?: number; // how many of the demo goals are already scored
   cards?: boolean; // the cards are chosen
   used?: boolean; // the home card is used
+  mp?: number; // media penalty kicks taken (of MP_KICKS)
 };
 
 const H = 20; // half, minutes
@@ -33,9 +35,25 @@ const STEPS: Step[] = [
   { at: 88, label: "Power ball yaqinlashmoqda", kind: "live", cards: true, used: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(16 * 60 + 42)(s) }) },
   { at: 116, label: "Power ball + media persona · GOL ×3", kind: "live", cards: true, used: true, goals: 2, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(17 * 60 + 10)(s) }) },
   { at: 130, label: "Tanaffus", kind: "live", cards: true, used: true, goals: 2, build: () => ({ status: "halftime", period: "HT", clock_started_at: null, clock_offset_sec: H * 60, sc_half: 1 }) },
-  { at: 136, label: "Yakunlandi", kind: "ft", cards: true, used: true, goals: 2, build: () => ({ status: "finished", period: "FT", clock_started_at: null, clock_offset_sec: 2 * H * 60, sc_half: 2 }) },
+  { at: 134, label: "Media penalti boshlandi", kind: "live", cards: true, used: true, goals: 2, mp: 0, build: ht("on") },
+  { at: 138, label: "Media penalti · 1-zarba", kind: "live", cards: true, used: true, goals: 2, mp: 1, build: ht("on") },
+  { at: 141, label: "Media penalti · 2-zarba", kind: "live", cards: true, used: true, goals: 2, mp: 2, build: ht("on") },
+  { at: 144, label: "Media penalti · 3-zarba", kind: "live", cards: true, used: true, goals: 2, mp: 3, build: ht("on") },
+  { at: 147, label: "Media penalti · g‘olib +1 gol", kind: "live", cards: true, used: true, goals: 2, mp: 4, build: ht("done") },
+  { at: 163, label: "Tanaffus · media penalti natijasi", kind: "live", cards: true, used: true, goals: 2, mp: 4, build: (b, s) => ({ ...ht("done")(b, s), mp_done_at: new Date(s - 60e3).toISOString() }) },
+  { at: 168, label: "Yakunlandi", kind: "ft", cards: true, used: true, goals: 2, mp: 4, build: () => ({ status: "finished", period: "FT", clock_started_at: null, clock_offset_sec: 2 * H * 60, sc_half: 2, mp_stage: "done", mp_winner: "home" }) },
 ];
-const LOOP = 146;
+const LOOP = 178;
+// the media penalty kicks of the demo: 2:0 after two kicks each — decided, home +1
+const MP_KICKS: { side: "home" | "away"; scored: boolean }[] = [
+  { side: "home", scored: true }, { side: "away", scored: false }, { side: "home", scored: true }, { side: "away", scored: false },
+];
+function ht(stage: "on" | "done") {
+  return (_: Match, s: number): Partial<Match> => ({
+    status: "halftime", period: "HT", clock_started_at: null, clock_offset_sec: H * 60, sc_half: 1,
+    mp_stage: stage, mp_winner: stage === "done" ? "home" : "", mp_done_at: stage === "done" ? new Date(s).toISOString() : null,
+  });
+}
 const stepAt = (t: number) => {
   let i = 0;
   while (i + 1 < STEPS.length && STEPS[i + 1].at <= t) i++;
@@ -52,7 +70,8 @@ export type DemoFrame = { d: MatchDetail; kind: Step["kind"]; label: string };
 export function useDemo(now: number): DemoFrame {
   const [teams, setTeams] = useState<TeamRef[]>(FALLBACK);
   const [players, setPlayers] = useState<[string, string]>(["Jasur Karimov", "Bobur Aliyev"]);
-  const origin = useRef(Date.now());
+  // ?demo=1&t=134 starts the loop at that second (here: the media penalty)
+  const origin = useRef(Date.now() - (typeof window === "undefined" ? 0 : Number(new URLSearchParams(window.location.search).get("t")) || 0) * 1000);
 
   // the league's real teams look better than made-up ones
   useEffect(() => {
@@ -115,14 +134,15 @@ export function useDemo(now: number): DemoFrame {
     const base: Match = {
       id: -1, season_id: null, round: "DEMO", kickoff_at: new Date(stable - 8 * 60e3).toISOString(), venue: "Jar stadioni", ticket_url: "",
       status: "live", period: "1H", clock_started_at: null, clock_offset_sec: 0,
-      home_score: 1 + (goals >= 1 ? 2 : 0), away_score: goals >= 2 ? 3 : 0,
+      home_score: 1 + (goals >= 1 ? 2 : 0) + ((step.mp || 0) >= MP_KICKS.length ? 1 : 0), away_score: goals >= 2 ? 3 : 0,
       home_ht: null, away_ht: null, home_et: null, away_et: null, home_pen: null, away_pen: null, attendance: null,
       banner_url: "", video_url: "", show_in_hero: false, stage: { id: 0, name: "Guruh bosqichi", kind: "group" } as Match["stage"],
       home, away, half_minutes: H, card_minute: 7, red_ball_minutes: 3, sc_stage: "", sc_half: 0, sc_show_at: null, red_ball_ack_half: 0,
     };
     const m: Match = { ...base, ...step.build(base, stable) };
     if (step.kind === "pre") Object.assign(m, { home_score: null, away_score: null });
-    const d = { match: m, events: step.kind === "pre" ? [] : events, cards, lineups: [], officials: [], videos: [], news: [], protocol_pdf: null, server_time: new Date(now).toISOString() } as MatchDetail;
+    const media_penalties = MP_KICKS.slice(0, step.mp || 0).map((k, n) => ({ id: n + 1, ...k }));
+    const d = { match: m, events: step.kind === "pre" ? [] : events, cards, media_penalties, lineups: [], officials: [], videos: [], news: [], protocol_pdf: null, server_time: new Date(now).toISOString() } as MatchDetail;
     return { d, kind: step.kind, label: step.label };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teams, players, i, stable]);

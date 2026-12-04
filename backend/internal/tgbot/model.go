@@ -43,6 +43,8 @@ type match struct {
 	CardMinute     int    `json:"card_minute"`
 	RedBallMinutes int    `json:"red_ball_minutes"`
 	MediaGoalBonus bool   `json:"media_goal_bonus"`
+	MpStage        string `json:"mp_stage"`  // media penalty: "", "on", "done"
+	MpWinner       string `json:"mp_winner"` // "home", "away", "draw"
 	ClockPaused    bool   `json:"clock_paused"`
 	ScStage        string `json:"sc_stage"` // "", "pick", "show"
 	ScHalf         int    `json:"sc_half"`
@@ -145,6 +147,33 @@ type matchDetail struct {
 	Events  []event     `json:"events"`
 	Lineups []lineupRow `json:"lineups"`
 	Cards   []card      `json:"cards"`
+	// the media penalty series at half time, in order
+	MediaPenalties []mpKick `json:"media_penalties"`
+}
+
+type mpKick struct {
+	Side   string `json:"side"`
+	Scored bool   `json:"scored"`
+}
+
+// mpTally: kicks taken and goals of a side in the media penalty series.
+func (d *matchDetail) mpTally(side string) (kicks, goals int, marks string) {
+	for _, k := range d.MediaPenalties {
+		if k.Side != side {
+			continue
+		}
+		kicks++
+		if k.Scored {
+			goals++
+			marks += "✅"
+		} else {
+			marks += "❌"
+		}
+	}
+	for i := kicks; i < 3; i++ {
+		marks += "⬜"
+	}
+	return
 }
 
 type squadPlayer struct {

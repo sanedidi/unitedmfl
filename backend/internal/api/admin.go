@@ -82,6 +82,11 @@ func (s *Server) setPeriod(w http.ResponseWriter, r *http.Request) {
 		q = `UPDATE matches SET status='halftime', period='HT', clock_started_at=NULL, clock_offset_sec=half_minutes*60,
 			home_ht=coalesce(home_score,0), away_ht=coalesce(away_score,0), ` + reset + ` WHERE id=$1`
 	case "2H":
+		// a media penalty series still open ends with the kicks taken
+		if err := s.mpClose(r.Context(), id); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
 		q = `UPDATE matches SET status='live', period='2H', clock_started_at=now(), clock_offset_sec=half_minutes*60, ` + reset + ` WHERE id=$1`
 	case "ET":
 		q = `UPDATE matches SET status='live', period='ET', clock_started_at=now(), clock_offset_sec=half_minutes*120, ` + reset + ` WHERE id=$1`
@@ -101,6 +106,12 @@ func (s *Server) setPeriod(w http.ResponseWriter, r *http.Request) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		httpx.Fail(w, r, httpx.ErrNotFound)
 		return
+	}
+	if in.Period == "2H" { // the media penalty point, if the series was closed just now
+		if err := s.syncLiveScore(r.Context(), id); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
 	}
 	s.audit(r, "period", "match", id, map[string]any{"period": in.Period})
 	s.broadcastMatch(r.Context(), id)
@@ -305,11 +316,14 @@ func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request) {
 
 // syncLiveScore recomputes the score from goal events while a match is live.
 // A goal counts its value: 2 for the red ball or a media person, 3 for both.
+// The media penalty winner gets one more goal.
 // Penalty shoot-out goals are tracked separately in home_pen/away_pen.
 func (s *Server) syncLiveScore(ctx context.Context, matchID int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE matches m SET
-		home_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='home' AND e.type IN ('goal','penalty_goal')) OR (e.side='away' AND e.type='own_goal'))),
-		away_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='away' AND e.type IN ('goal','penalty_goal')) OR (e.side='home' AND e.type='own_goal'))),
+		home_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='home' AND e.type IN ('goal','penalty_goal')) OR (e.side='away' AND e.type='own_goal')))
+			+ CASE WHEN m.mp_winner='home' THEN 1 ELSE 0 END,
+		away_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='away' AND e.type IN ('goal','penalty_goal')) OR (e.side='home' AND e.type='own_goal')))
+			+ CASE WHEN m.mp_winner='away' THEN 1 ELSE 0 END,
 		home_pen = CASE WHEN m.period='PEN' THEN (SELECT count(*) FROM match_events e WHERE e.match_id=m.id AND e.side='home' AND e.type='shootout_scored') ELSE m.home_pen END,
 		away_pen = CASE WHEN m.period='PEN' THEN (SELECT count(*) FROM match_events e WHERE e.match_id=m.id AND e.side='away' AND e.type='shootout_scored') ELSE m.away_pen END,
 		updated_at = now()

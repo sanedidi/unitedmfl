@@ -599,4 +599,9 @@ var ruMessages = map[string]string{
 	"plus, freeze, penalty yoki blank":                                           "plus, freeze, penalty или blank",
 	"1 yoki 2":                                                                   "1 или 2",
 	"1, 2 yoki 3":                                                                "1, 2 или 3",
+	"Media penalti faqat tanaffusda boshlanadi":                                  "Медиа-пенальти начинается только в перерыве",
+	"Media penalti boshlanmagan yoki tugagan":                                    "Медиа-пенальти не начато или уже закончено",
+	"Bu jamoa 3 ta zarbani urib bo‘ldi":                                          "Эта команда уже пробила 3 удара",
+	"Bekor qiladigan zarba yo‘q":                                                 "Нет удара для отмены",
+	"true yoki false":                                                            "true или false",
 }

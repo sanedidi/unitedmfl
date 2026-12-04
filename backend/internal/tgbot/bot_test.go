@@ -395,6 +395,26 @@ func TestOperatorFlow(t *testing.T) {
 	if hs2 != 5 || mval != 3 || !media {
 		t.Fatalf("media goal: score %d value %d media %v", hs2, mval, media)
 	}
+	// half time: the media penalty — 2:0 after two kicks each ends the series, home +1
+	cb(opTG, "R:"+mid2+":HT")
+	if _, kb = lastText(t, cb(opTG, "M:"+mid2), "editMessageText"); !strings.Contains(kb, "Q:"+mid2+":s") {
+		t.Fatalf("media penalty start button: %s", kb)
+	}
+	cb(opTG, "Q:"+mid2+":s")
+	for _, k := range []string{"h1", "a0", "h1"} {
+		cb(opTG, "Q:"+mid2+":"+k)
+	}
+	if a := answers(cb(opTG, "Q:"+mid2+":a0")); !strings.Contains(a, "yutdi") {
+		t.Fatalf("media penalty result toast: %s", a)
+	}
+	txt, _ = lastText(t, cb(opTG, "M:"+mid2), "editMessageText")
+	if !strings.Contains(txt, "Media penalti") || !strings.Contains(txt, "+1 gol") {
+		t.Fatalf("media penalty in the console: %s", txt)
+	}
+	_ = conn.QueryRowContext(ctx, `SELECT home_score FROM matches WHERE id=$1`, m2).Scan(&hs2)
+	if hs2 != 6 {
+		t.Fatalf("media penalty point: score %d", hs2)
+	}
 	if txt, _ = lastText(t, cb(opTG, "G:"+mid2), "editMessageText"); !strings.Contains(txt, "Voqealar") {
 		t.Fatalf("log: %s", txt)
 	}
