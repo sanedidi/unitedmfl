@@ -94,7 +94,7 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-banner.red .tb-banner-c small { color: #fff; }
 .tb-banner-c b { font: 800 72px/1 var(--disp); color: var(--lime); font-variant-numeric: tabular-nums; }
 .tb-banner.red .tb-banner-c b { color: #fff; }
-.tb-banner-ball { width: 64px; height: 64px; border-radius: 50%; background: #fff; }
+.tb-banner-ball { width: 72px; height: 72px; animation: tb-spin 3s linear infinite; }
 .tb-banner-cards { display: flex; }
 .tb-banner-cards i { width: 52px; height: 72px; border-radius: 6px; background: var(--n800); box-shadow: inset 0 0 0 2px var(--lime); transform: rotate(8deg); }
 .tb-banner-cards i + i { margin-left: -28px; transform: rotate(-8deg); }
@@ -126,7 +126,8 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 
 /* QIZIL TO‘P! */
 .tb-redflash { background: var(--red); align-items: center; justify-content: center; gap: 24px; animation: tb-in .3s ease-out; }
-.tb-redball { width: 260px; height: 260px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 10px var(--n950), 0 0 120px rgba(255, 255, 255, .6); animation: tb-bounce 1s ease-in-out infinite; }
+.tb-redball { width: 300px; height: 300px; filter: drop-shadow(0 24px 40px rgba(0, 0, 0, .35)); animation: tb-bounce 1s ease-in-out infinite, tb-spin 4s linear infinite; }
+@keyframes tb-spin { to { rotate: 360deg; } }
 .tb-redflash-t { font: 800 220px/.95 var(--disp); }
 .tb-redflash-s { font: 700 60px/1 var(--disp); }
 .tb-x2 { font: 800 56px/1 var(--disp); color: var(--lime); background: var(--n950); padding: 10px 28px; border-radius: 8px; }

@@ -361,7 +361,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
   if (phase.kind === "red-flash") {
     return (
       <div className="tb-screen tb-redflash">
-        <div className="tb-redball" />
+        <img className="tb-redball" src="/tablo/ball.png" alt="" />
         <div className="tb-redflash-t">{tx("QIZIL TO‘P!")}</div>
         <div className="tb-redflash-s">{tx("Oxirgi {0} daqiqa  ·  har bir gol = 2 gol", m.red_ball_minutes)}</div>
         <div className="tb-x2">GOL ×2</div>
@@ -429,7 +429,7 @@ function Banner({ kind, title, sub, left }: { kind: "card" | "red"; title: strin
   const tx = useT();
   return (
     <div className={`tb-banner ${kind}`}>
-      {kind === "red" ? <span className="tb-banner-ball" /> : <span className="tb-banner-cards"><i /><i /></span>}
+      {kind === "red" ? <img className="tb-banner-ball" src="/tablo/ball.png" alt="" /> : <span className="tb-banner-cards"><i /><i /></span>}
       <div className="tb-banner-t">
         <b>{title}</b>
         <span>{sub}</span>
