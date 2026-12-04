@@ -24,7 +24,7 @@ const fmtHM = (iso: string | number) => new Intl.DateTimeFormat("ru-RU", { timeZ
 const FALLBACK_SPONSORS = [
   { id: -1, name: "Click", logo_url: "/tablo/sponsor-click.png" },
   { id: -2, name: "Wildberries", logo_url: "/tablo/sponsor-wildberries.png" },
-  { id: -3, name: "Hamkor", logo_url: "/tablo/sponsor-partner-mark.png" },
+  { id: -3, name: "Kontent markazi", logo_url: "/tablo/sponsor-partner-mark.png" },
 ];
 
 export function Scoreboard({ venue, matchId, sound, demo }: { venue: string; matchId: number; sound: boolean; demo?: boolean }) {
