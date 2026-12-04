@@ -5,7 +5,7 @@ import { useT } from "@/lib/i18n";
 import { useDemo } from "./Demo";
 import type { Match, MatchDetail, MatchEvent, Partner, SecretCard, TeamRef } from "@/lib/types";
 import {
-  boardMode, CARD_LABEL, CARD_POSTER, CARD_VIDEO, cardOf, clockSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
+  boardMode, CARD_LABEL, CARD_POSTER, cardOf, cardVideoSrc, preloadCardVideos, clockSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
   SHOWN_EVENTS, SHOW_WINDOW, type BoardMode,
 } from "./logic";
 
@@ -30,7 +30,10 @@ const FALLBACK_SPONSORS = [
 export function Scoreboard({ venue, matchId, sound, demo }: { venue: string; matchId: number; sound: boolean; demo?: boolean }) {
   // everything here runs on the clock: drawn in the browser only (no SSR mismatch)
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    setReady(true);
+    preloadCardVideos();
+  }, []);
   if (!ready) return <div className="tb-root" />;
   return demo ? <DemoBoard sound={sound} /> : <LiveBoard venue={venue} matchId={matchId} sound={sound} />;
 }
@@ -551,7 +554,7 @@ function CardVideo({ card, sound, onEnd }: { card: SecretCard; sound: boolean; o
       <video
         ref={ref}
         className="tb-video-el"
-        src={CARD_VIDEO(card)}
+        src={cardVideoSrc(card)}
         poster={CARD_POSTER(card)}
         playsInline
         preload="auto"

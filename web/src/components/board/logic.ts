@@ -105,3 +105,27 @@ export function boardMode(list: Match[], now: number): BoardMode {
   if (list.length) return { kind: "day" };
   return { kind: "idle" };
 }
+
+// The card videos are loaded into memory when the board opens: at the card
+// break they play at once and never wait for the network (the stadium link
+// can be slow). Until a video is in memory the board plays it from the server.
+const loaded: Partial<Record<SecretCard, string>> = {};
+let preloading = false;
+export function preloadCardVideos() {
+  if (preloading || typeof window === "undefined") return;
+  preloading = true;
+  (async () => {
+    for (const c of Object.keys(CARD_LABEL) as SecretCard[]) {
+      if (loaded[c]) continue;
+      try {
+        const r = await fetch(CARD_VIDEO(c));
+        if (r.ok) loaded[c] = URL.createObjectURL(await r.blob());
+      } catch {
+        /* the next attempt is in a minute */
+      }
+    }
+    preloading = false;
+    if (Object.keys(loaded).length < Object.keys(CARD_LABEL).length) setTimeout(preloadCardVideos, 60_000);
+  })();
+}
+export const cardVideoSrc = (c: SecretCard) => loaded[c] || CARD_VIDEO(c);
