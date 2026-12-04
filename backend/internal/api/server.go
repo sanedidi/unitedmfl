@@ -39,6 +39,10 @@ type Server struct {
 	wb             *wbSvc      // Wildberries store
 	leagueMu       sync.Mutex  // one league kit pass at a time
 
+	// match rules (match_rules.go): Live-pult signals, each sent once
+	OnSignal func(MatchSignal)
+	sig      signalLog
+
 	// team self-registration
 	sms              sms.Sender
 	regCreateLimiter *httpx.RateLimiter
@@ -131,6 +135,8 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/sitemap", s.publicSitemap)
 		r.With(s.contactLimiter.Middleware).Post("/contact", s.createContact)
 		r.Get("/live/{id}", s.liveStream)
+		// stadium big screen: matches of the day
+		r.Get("/board", s.publicBoard)
 		s.mountRegistration(r)  // team self-registration site
 		s.mountTeamCabinet(r)   // team cabinet on the same site (login + password)
 		s.mountTicketsPublic(r) // match tickets: zones, checkout, order and ticket pages, payments
@@ -179,6 +185,11 @@ func (s *Server) Routes() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(s.can(auth.PermLive))
 				r.Post("/matches/{id}/period", s.setPeriod)
+				r.Post("/matches/{id}/clock", s.matchClock)
+				r.Post("/matches/{id}/cards/start", s.cardsStart)
+				r.Put("/matches/{id}/cards", s.putCard)
+				r.Post("/matches/{id}/cards/show", s.cardsShow)
+				r.Post("/matches/{id}/red-ball", s.redBall)
 				r.Post("/matches/{id}/events", s.addEvent)
 				r.Patch("/matches/{id}/events/{eventID}", s.patchEvent)
 				r.Delete("/matches/{id}/events/{eventID}", s.deleteEvent)

@@ -68,6 +68,7 @@ type Bot struct {
 type session struct {
 	side    map[int64]string // match id → selected side
 	pending *pending
+	watch   int64 // the match whose console this chat opened last: Secret card and red ball alerts go here
 
 	// Media reja bot
 	await       *awaiting // the text this chat is asked for (a link, a reason, a comment)

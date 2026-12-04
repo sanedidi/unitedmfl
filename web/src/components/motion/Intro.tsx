@@ -11,7 +11,7 @@ const KEY = "mfl:intro";
  * session, never for bots/headless tools. The intro itself is pure CSS from the
  * first frame, so it never waits for JavaScript.
  */
-export const INTRO_BOOT = `(function(){try{var d=document.documentElement,n=navigator;if(n.webdriver||/bot|crawl|spider|slurp|lighthouse|headless|preview|facebookexternalhit|telegram/i.test(n.userAgent))return;if(sessionStorage.getItem("${KEY}"))return;sessionStorage.setItem("${KEY}","1");d.setAttribute("data-intro","on")}catch(e){}})();`;
+export const INTRO_BOOT = `(function(){try{var d=document.documentElement,n=navigator;if(n.webdriver||/bot|crawl|spider|slurp|lighthouse|headless|preview|facebookexternalhit|telegram/i.test(n.userAgent))return;if(location.pathname.indexOf("/tablo")===0)return;if(sessionStorage.getItem("${KEY}"))return;sessionStorage.setItem("${KEY}","1");d.setAttribute("data-intro","on")}catch(e){}})();`;
 
 const EMPH = "cubic-bezier(.76,0,.24,1)";
 const OUT = "cubic-bezier(.16,1,.3,1)";

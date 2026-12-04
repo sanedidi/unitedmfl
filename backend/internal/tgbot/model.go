@@ -37,6 +37,83 @@ type match struct {
 	} `json:"stage"`
 	Home *team `json:"home"`
 	Away *team `json:"away"`
+
+	// season 2 rules
+	HalfMinutes    int    `json:"half_minutes"`
+	CardMinute     int    `json:"card_minute"`
+	RedBallMinutes int    `json:"red_ball_minutes"`
+	ClockPaused    bool   `json:"clock_paused"`
+	ScStage        string `json:"sc_stage"` // "", "pick", "show"
+	ScHalf         int    `json:"sc_half"`
+	RedBallAckHalf int    `json:"red_ball_ack_half"`
+}
+
+// half is the length of a half in minutes (45 for matches without the field).
+func (m *match) half() int {
+	if m.HalfMinutes <= 0 {
+		return 45
+	}
+	return m.HalfMinutes
+}
+
+// halfNo: the first half and the break after it are 1, the rest 2.
+func (m *match) halfNo() int {
+	switch m.Period {
+	case "", "1H", "HT":
+		return 1
+	}
+	return 2
+}
+
+// inHalf is the running time of the current half in seconds.
+func (m *match) inHalf(now time.Time) float64 {
+	total := float64(m.ClockOffsetSec)
+	if m.ClockStartedAt != nil {
+		total += max(0, now.Sub(*m.ClockStartedAt).Seconds())
+	}
+	return total - float64((m.halfNo()-1)*m.half()*60)
+}
+
+// inHalfPlay: a half is being played (the clock may be stopped for Secret cards).
+func (m *match) inHalfPlay() bool {
+	return m.Status == "live" && (m.Period == "1H" || m.Period == "2H")
+}
+
+// redBall: the last minutes of a half, when every goal counts twice.
+func (m *match) redBall(now time.Time) bool {
+	if !m.inHalfPlay() || m.RedBallMinutes <= 0 || m.RedBallMinutes >= m.half() {
+		return false
+	}
+	in := m.inHalf(now)
+	return in >= float64((m.half()-m.RedBallMinutes)*60)
+}
+
+type card struct {
+	Half int    `json:"half"`
+	Side string `json:"side"`
+	Card string `json:"card"`
+	Used bool   `json:"used"`
+}
+
+// Secret cards: code → label (callback data uses the code).
+var cardCodes = []string{"plus", "freeze", "penalty", "blank"}
+
+var cardLabel = map[string]string{
+	"plus": "+1 O‘yinchi", "freeze": "O‘yinchini muzlatish", "penalty": "Penalti", "blank": "Bo‘sh karta",
+}
+
+var cardShort = map[string]string{
+	"plus": "+1", "freeze": "🧊 Muzlatish", "penalty": "🎯 Penalti", "blank": "⬜ Bo‘sh",
+}
+
+// cardOf is the card a team got in a half.
+func (d *matchDetail) cardOf(half int, side string) *card {
+	for i := range d.Cards {
+		if d.Cards[i].Half == half && d.Cards[i].Side == side {
+			return &d.Cards[i]
+		}
+	}
+	return nil
 }
 
 type event struct {
@@ -50,6 +127,7 @@ type event struct {
 	RelatedPlayerID   *int64 `json:"related_player_id"`
 	RelatedPlayerName string `json:"related_player_name"`
 	Note              string `json:"note"`
+	Value             int    `json:"value"` // 2: a red ball goal
 }
 
 type lineupRow struct {
@@ -64,6 +142,7 @@ type matchDetail struct {
 	Match   match       `json:"match"`
 	Events  []event     `json:"events"`
 	Lineups []lineupRow `json:"lineups"`
+	Cards   []card      `json:"cards"`
 }
 
 type squadPlayer struct {
@@ -186,8 +265,17 @@ func currentLineup(d *matchDetail, side string) (on, bench []person) {
 	return on, bench
 }
 
-// clock mirrors clockMinute() of the admin Live-pult.
+// clock mirrors clockMinute() of the admin Live-pult. A clock stopped inside a
+// half (Secret cards) keeps its time and shows ⏸.
 func clock(ctx context.Context, m *match, now time.Time) (minute, extra int, label string) {
+	limit := 2*m.half() + 10
+	switch m.Period {
+	case "1H":
+		limit = m.half()
+	case "2H":
+		limit = 2 * m.half()
+	}
+	total := float64(m.ClockOffsetSec)
 	if m.ClockStartedAt == nil {
 		base := m.ClockOffsetSec / 60
 		switch m.Period {
@@ -198,24 +286,31 @@ func clock(ctx context.Context, m *match, now time.Time) (minute, extra int, lab
 		case "FT":
 			return base, 0, tr(ctx, "Yakunlandi")
 		}
-		return base, 0, ""
-	}
-	total := float64(m.ClockOffsetSec) + now.Sub(*m.ClockStartedAt).Seconds()
-	if total < float64(m.ClockOffsetSec) {
-		total = float64(m.ClockOffsetSec)
+		if !(m.ClockPaused && isLive(m)) {
+			return base, 0, ""
+		}
+	} else {
+		total += max(0, now.Sub(*m.ClockStartedAt).Seconds())
 	}
 	minute = int(total/60) + 1
-	limit := 120
-	switch m.Period {
-	case "1H":
-		limit = 45
-	case "2H":
-		limit = 90
+	pause := ""
+	if m.ClockStartedAt == nil {
+		pause = "⏸ "
 	}
 	if minute > limit {
-		return limit, minute - limit, fmt.Sprintf("%d+%d′", limit, minute-limit)
+		return limit, minute - limit, fmt.Sprintf("%s%d+%d′", pause, limit, minute-limit)
 	}
-	return minute, 0, fmt.Sprintf("%d′", minute)
+	return minute, 0, fmt.Sprintf("%s%d′", pause, minute)
+}
+
+// mmss is the running time of the half, as on the big screen.
+func mmss(m *match, now time.Time) string {
+	total := float64(m.ClockOffsetSec)
+	if m.ClockStartedAt != nil {
+		total += max(0, now.Sub(*m.ClockStartedAt).Seconds())
+	}
+	t := int(total)
+	return fmt.Sprintf("%02d:%02d", t/60, t%60)
 }
 
 func isLive(m *match) bool { return m.Status == "live" || m.Status == "halftime" }
@@ -270,6 +365,18 @@ var kinds = []kind{
 	{"pm", "penalty_missed", "❌ Penalti o‘tmadi", "Kim penaltini o‘tkazib yubordi?"},
 }
 
+// redBallKinds: in the last minutes of a half every goal counts twice.
+var redBallKinds = []kind{
+	{"g", "goal", "⚽ Gol ×2", "Kim gol urdi?"},
+	{"y", "yellow", "🟨 Sariq", "Kimga sariq kartochka?"},
+	{"r", "red", "🟥 Qizil", "Kimga qizil kartochka?"},
+	{"s", "sub", "🔁 Almashtirish", "↓ Kim maydonni tark etadi?"},
+	{"pg", "penalty_goal", "🎯 Penalti gol ×2", "Kim penaltidan gol urdi?"},
+	{"og", "own_goal", "🙈 Avtogol ×2", "Qaysi o‘yinchi o‘z darvozasiga urdi?"},
+	{"2y", "second_yellow", "🟨🟥 2-sariq", "Kimga ikkinchi sariq?"},
+	{"pm", "penalty_missed", "❌ Penalti o‘tmadi", "Kim penaltini o‘tkazib yubordi?"},
+}
+
 var shootoutKinds = []kind{
 	{"ss", "shootout_scored", "✅ Urdi", "Kim urdi?"},
 	{"sm", "shootout_missed", "❌ O‘tkazdi", "Kim o‘tkazib yubordi?"},
@@ -318,7 +425,11 @@ func eventLine(ctx context.Context, m *match, e event) string {
 	if icon == "" {
 		icon = "•"
 	}
-	return fmt.Sprintf("%s %s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
+	x2 := ""
+	if e.Value == 2 {
+		x2 = " ×2"
+	}
+	return fmt.Sprintf("%s %s%s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, x2, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
 }
 
 // Period transitions offered in the console (same as the admin Live-pult).
@@ -326,7 +437,7 @@ type step struct{ period, label string }
 
 var nextPeriods = map[string][]step{
 	"":    {{"1H", "▶️ Matchni boshlash"}},
-	"1H":  {{"HT", "⏸ Tanaffus"}},
+	"1H":  {{"HT", "☕ Tanaffus"}},
 	"HT":  {{"2H", "▶️ 2-taymni boshlash"}},
 	"2H":  {{"FT", "🏁 Matchni yakunlash"}, {"ET", "⏱ Qo‘shimcha vaqt"}, {"PEN", "🥅 Penaltilar seriyasi"}},
 	"ET":  {{"FT", "🏁 Matchni yakunlash"}, {"PEN", "🥅 Penaltilar seriyasi"}},

@@ -128,8 +128,9 @@ func TestOperatorFlow(t *testing.T) {
 	mustExec(`DELETE FROM matches WHERE venue = 'bot-test'`)
 	mustExec(`DELETE FROM players WHERE full_name LIKE 'Bot %'`)
 	var matchID int64
-	if err := conn.QueryRowContext(ctx, `INSERT INTO matches (season_id, home_team_id, away_team_id, kickoff_at, venue, status)
-		SELECT season_id, 1, 5, now(), 'bot-test', 'scheduled' FROM matches WHERE id = 11 RETURNING id`).Scan(&matchID); err != nil {
+	// the old rules here (45-minute halves, no Secret cards, no red ball); the new ones below
+	if err := conn.QueryRowContext(ctx, `INSERT INTO matches (season_id, home_team_id, away_team_id, kickoff_at, venue, status, half_minutes, card_minute, red_ball_minutes)
+		SELECT season_id, 1, 5, now(), 'bot-test', 'scheduled', 45, 0, 0 FROM matches WHERE id = 11 RETURNING id`).Scan(&matchID); err != nil {
 		t.Fatal(err)
 	}
 	// home: matchday lineup (2 starters + 1 sub); away: only the roster
@@ -311,6 +312,76 @@ func TestOperatorFlow(t *testing.T) {
 	_ = conn.QueryRowContext(ctx, `SELECT status FROM matches WHERE id=$1`, matchID).Scan(&status)
 	if status != "finished" {
 		t.Fatalf("status %s", status)
+	}
+
+	// --- season 2 rules: 20-minute halves, Secret cards at 7:00, red ball ---
+	var m2 int64
+	if err := conn.QueryRowContext(ctx, `INSERT INTO matches (season_id, home_team_id, away_team_id, kickoff_at, venue, status)
+		SELECT season_id, 1, 5, now(), 'bot-test', 'scheduled' FROM matches WHERE id = 11 RETURNING id`).Scan(&m2); err != nil {
+		t.Fatal(err)
+	}
+	mid2 := itoa(int(m2))
+	lastMsg = 60
+	cb(opTG, "M:"+mid2) // the chat now watches this match
+	cb(opTG, "R:"+mid2+":1H")
+	// 7:00: the clock stopped (as RunMatchRules does) and the bot sends the card picker
+	mustExec(`UPDATE matches SET clock_started_at=NULL, clock_offset_sec=420, clock_paused=true, sc_stage='pick', sc_half=1 WHERE id=$1`, m2)
+	b.Notify(ctx, m2, 1, "card_pick")
+	txt, kb = lastText(t, fake.take(), "sendMessage")
+	if !strings.Contains(txt, "Secret card · 1-taym") || !strings.Contains(txt, "07:00") || !strings.Contains(kb, "C:"+mid2+":h:plus") || strings.Contains(kb, "V:"+mid2) {
+		t.Fatalf("card picker: %s %s", txt, kb)
+	}
+	lastMsg = 61
+	cb(opTG, "C:"+mid2+":h:plus")
+	txt, kb = lastText(t, cb(opTG, "C:"+mid2+":a:penalty"), "editMessageText")
+	if !strings.Contains(txt, "+1 O‘yinchi") || !strings.Contains(txt, "Penalti") || !strings.Contains(kb, "V:"+mid2) || !strings.Contains(kb, "✅ +1") {
+		t.Fatalf("cards picked: %s %s", txt, kb)
+	}
+	if a := answers(cb(opTG, "V:"+mid2)); !strings.Contains(a, "katta ekranda") {
+		t.Fatalf("show: %s", a)
+	}
+	var stage string
+	_ = conn.QueryRowContext(ctx, `SELECT sc_stage FROM matches WHERE id=$1`, m2).Scan(&stage)
+	if stage != "show" {
+		t.Fatalf("sc_stage %q", stage)
+	}
+	// the console during the break: time stopped, cards listed, resume offered
+	txt, kb = lastText(t, cb(opTG, "M:"+mid2), "editMessageText")
+	if !strings.Contains(txt, "07:00") || !strings.Contains(txt, "taymer to‘xtatilgan") || !strings.Contains(txt, "1-taym: ") || !strings.Contains(kb, "U:"+mid2) {
+		t.Fatalf("console in the break: %s %s", txt, kb)
+	}
+	if a := answers(cb(opTG, "U:"+mid2)); !strings.Contains(a, "Taymer yoqildi") {
+		t.Fatalf("resume: %s", a)
+	}
+	var running bool
+	_ = conn.QueryRowContext(ctx, `SELECT clock_started_at IS NOT NULL AND sc_stage='' FROM matches WHERE id=$1`, m2).Scan(&running)
+	if !running {
+		t.Fatal("the clock must run after «Davom etish»")
+	}
+	// 17:10: the red ball — the alert, «Tashlandi», goals ×2
+	mustExec(`UPDATE matches SET clock_started_at = now() - interval '610 seconds' WHERE id=$1`, m2)
+	b.Notify(ctx, m2, 1, "red_now")
+	txt, kb = lastText(t, fake.take(), "sendMessage")
+	if !strings.Contains(txt, "Qizil to‘pni maydonga tashlang") || !strings.Contains(kb, "B:"+mid2) {
+		t.Fatalf("red ball alert: %s %s", txt, kb)
+	}
+	txt, kb = lastText(t, cb(opTG, "M:"+mid2), "editMessageText")
+	if !strings.Contains(txt, "QIZIL TO‘P") || !strings.Contains(kb, "Gol ×2") || !strings.Contains(kb, "B:"+mid2) {
+		t.Fatalf("red ball console: %s %s", txt, kb)
+	}
+	if a := answers(cb(opTG, "B:"+mid2)); !strings.Contains(a, "Qizil to‘p maydonda") {
+		t.Fatalf("red ball ack: %s", a)
+	}
+	cb(opTG, "S:"+mid2+":h")
+	cb(opTG, "E:"+mid2+":g")
+	cb(opTG, "P:0")
+	var hs2, val int
+	_ = conn.QueryRowContext(ctx, `SELECT home_score, (SELECT value FROM match_events WHERE match_id=$1 AND type='goal') FROM matches WHERE id=$1`, m2).Scan(&hs2, &val)
+	if hs2 != 2 || val != 2 {
+		t.Fatalf("red ball goal: score %d value %d", hs2, val)
+	}
+	if txt, _ = lastText(t, cb(opTG, "G:"+mid2), "editMessageText"); !strings.Contains(txt, "Voqealar") {
+		t.Fatalf("log: %s", txt)
 	}
 
 	// --- /lang: the operator switches to Russian ---

@@ -48,7 +48,21 @@ export type Match = {
   stage: Stage | null;
   home: TeamRef | null;
   away: TeamRef | null;
+  /** season 2 rules: half length, Secret card minute (0 = off), red ball minutes (0 = off) */
+  half_minutes?: number;
+  card_minute?: number;
+  red_ball_minutes?: number;
+  /** the clock is stopped inside a half (clock_offset_sec holds the time) */
+  clock_paused?: boolean;
+  /** Secret card break: "pick" — cards are being chosen, "show" — videos on the big screen */
+  sc_stage?: "" | "pick" | "show";
+  sc_half?: number;
+  sc_show_at?: string | null;
+  red_ball_ack_half?: number;
 };
+
+export type SecretCard = "plus" | "freeze" | "penalty" | "blank";
+export type MatchCard = { half: number; side: "home" | "away"; card: SecretCard; used: boolean };
 
 export type MatchEvent = {
   id: number;
@@ -62,6 +76,8 @@ export type MatchEvent = {
   related_player_name: string;
   note: string;
   payload?: { slots?: Record<string, number> } | null;
+  /** 2: a red ball goal, counts twice */
+  value?: number;
 };
 
 export type LineupRow = {
@@ -124,6 +140,8 @@ export type MatchDetail = {
   news: NewsItem[];
   protocol_pdf: string | null;
   server_time: string;
+  /** Secret cards of the match (season 2 rules) */
+  cards?: MatchCard[];
 };
 
 export type StandingRow = {

@@ -1,0 +1,642 @@
+"use client";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { initials, teamColor } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import type { Match, MatchDetail, MatchEvent, Partner, SecretCard, TeamRef } from "@/lib/types";
+import {
+  boardMode, CARD_LABEL, CARD_POSTER, CARD_VIDEO, cardOf, clockSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
+  SHOWN_EVENTS, SHOW_WINDOW, type BoardMode,
+} from "./logic";
+
+/**
+ * Stadium big screen, drawn on a fixed 1920×1080 stage that is scaled to the
+ * monitor. Follows the match of the day (see boardMode) over the live SSE
+ * stream; Secret cards and the red ball come from the match clock and the
+ * Live-pult (see logic.ts).
+ */
+
+type BoardData = { server_time: string; matches: Match[] };
+
+const TZ = "Asia/Tashkent";
+const fmtHM = (iso: string | number) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+
+const FALLBACK_SPONSORS = [
+  { id: -1, name: "Click", logo_url: "/tablo/sponsor-click.png" },
+  { id: -2, name: "Wildberries", logo_url: "/tablo/sponsor-wildberries.png" },
+  { id: -3, name: "Hamkor", logo_url: "/tablo/sponsor-partner-mark.png" },
+];
+
+export function Scoreboard({ venue, matchId, sound }: { venue: string; matchId: number; sound: boolean }) {
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [detail, setDetail] = useState<MatchDetail | null>(null);
+  const [sponsors, setSponsors] = useState<{ id: number; name: string; logo_url: string }[]>(FALLBACK_SPONSORS);
+  const [now, setNow] = useState(() => Date.now());
+  const skew = useRef(0); // server clock − our clock
+
+  // the matches of the day, every 30 s
+  const loadBoard = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/v1/board${venue ? `?venue=${encodeURIComponent(venue)}` : ""}`, { cache: "no-store" });
+      if (!r.ok) return;
+      const b = (await r.json()) as BoardData;
+      skew.current = new Date(b.server_time).getTime() - Date.now();
+      setBoard(b);
+    } catch {
+      /* keep the last state; the next poll retries */
+    }
+  }, [venue]);
+  useEffect(() => {
+    loadBoard();
+    const t = setInterval(loadBoard, 30_000);
+    return () => clearInterval(t);
+  }, [loadBoard]);
+
+  // partners from the admin («Hamkorlar»); the logos sent with the design otherwise
+  useEffect(() => {
+    fetch("/api/v1/partners", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { items?: Partner[] } | null) => {
+        const list = (d?.items || []).filter((p) => p.logo_url).slice(0, 6);
+        if (list.length) setSponsors(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  // ticking clock (4× a second: the countdowns show whole seconds)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const serverNow = now + skew.current;
+
+  const mode: BoardMode = useMemo(() => {
+    if (matchId) {
+      const m = board?.matches.find((x) => x.id === matchId) || detail?.match;
+      if (m && (m.status === "live" || m.status === "halftime")) return { kind: "live", id: matchId };
+      if (m && m.status === "finished") return { kind: "ft", id: matchId };
+      return { kind: "pre", id: matchId };
+    }
+    return board ? boardMode(board.matches, serverNow) : { kind: "idle" };
+    // re-evaluated with every board poll and every minute is enough
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, matchId, detail?.match.status, Math.floor(serverNow / 60_000)]);
+  const followId = mode.kind === "live" || mode.kind === "pre" || mode.kind === "ft" ? mode.id : 0;
+
+  // live stream of the followed match: the first frame is the full snapshot
+  useEffect(() => {
+    if (!followId) {
+      setDetail(null);
+      return;
+    }
+    const es = new EventSource(`/api/v1/live/${followId}`);
+    es.addEventListener("match", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as MatchDetail;
+        if (d.server_time) skew.current = new Date(d.server_time).getTime() - Date.now();
+        setDetail(d);
+        // a match that just started or ended: the list follows at once
+        setBoard((b) => (b ? { ...b, matches: b.matches.map((x) => (x.id === d.match.id ? d.match : x)) } : b));
+      } catch {
+        /* ignore a broken frame */
+      }
+    });
+    return () => es.close();
+  }, [followId]);
+
+  const d = detail && detail.match.id === followId ? detail : null;
+  const today = board?.matches || [];
+
+  let screen: React.ReactNode;
+  if (d && mode.kind === "live") screen = <LiveScreen d={d} now={serverNow} sound={sound} />;
+  else if (d && mode.kind === "pre") screen = <PreScreen m={d.match} now={serverNow} today={today} />;
+  else if (d && mode.kind === "ft") screen = <FullTimeScreen d={d} today={today} now={serverNow} />;
+  else if (today.length) screen = <DayScreen today={today} now={serverNow} />;
+  else screen = <IdleScreen />;
+
+  return (
+    <Stage>
+      {screen}
+      <Sponsors list={sponsors} />
+    </Stage>
+  );
+}
+
+/** A 1920×1080 stage scaled to fit the window. */
+function Stage({ children }: { children: React.ReactNode }) {
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const fit = () => setScale(Math.min(window.innerWidth / 1920, window.innerHeight / 1080));
+    fit();
+    window.addEventListener("resize", fit);
+    document.documentElement.classList.add("tb-on");
+    return () => {
+      window.removeEventListener("resize", fit);
+      document.documentElement.classList.remove("tb-on");
+    };
+  }, []);
+  return (
+    <div className="tb-root">
+      <div className="tb-stage" style={{ transform: `translate(-50%, -50%) scale(${scale})` }}>{children}</div>
+    </div>
+  );
+}
+
+// ---------- pieces ----------
+
+function TeamCrest({ team, size }: { team: TeamRef | null; size: number }) {
+  if (!team) return <span className="tb-crest" style={{ width: size, height: size, fontSize: size * 0.32, background: "#363B44" }}>?</span>;
+  if (team.crest_url)
+    return (
+      <span className="tb-crest tb-crest-img" style={{ width: size, height: size }}>
+        <img src={team.crest_url} alt="" />
+      </span>
+    );
+  return (
+    <span className="tb-crest" style={{ width: size, height: size, fontSize: size * 0.37, background: teamColor(team) }}>
+      {initials(team.name, team.short_name)}
+    </span>
+  );
+}
+
+function stageLine(m: Match) {
+  return [m.stage?.name, m.round].filter(Boolean).join("  ·  ");
+}
+
+function TopBar({ m, badge, badgeKind = "live" }: { m?: Match | null; badge?: string; badgeKind?: "live" | "upcoming" | "done" | "plain" }) {
+  const tx = useT();
+  const [clock, setClock] = useState("");
+  useEffect(() => {
+    const f = () => setClock(fmtHM(Date.now()));
+    f();
+    const t = setInterval(f, 5000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      <div className="tb-top">
+        <div className="tb-brand">
+          <img src="/tablo/league-emblem.png" alt="" />
+          <span>United MFL</span>
+        </div>
+        <div className="tb-stage-line">{m ? stageLine(m) : tx("O‘yin kuni")}</div>
+        <div className="tb-top-right">
+          {badge && <span className={`tb-badge tb-badge-${badgeKind}`}>{badgeKind === "live" && <i />}{badge}</span>}
+          <span className="tb-clock">{clock}</span>
+        </div>
+      </div>
+      <div className="tb-hairline" />
+    </>
+  );
+}
+
+function Sponsors({ list }: { list: { id: number; name: string; logo_url: string }[] }) {
+  const tx = useT();
+  return (
+    <div className="tb-sponsors">
+      <span className="tb-sponsors-label">{tx("HAMKORLAR")}</span>
+      <span className="tb-sponsors-div" />
+      {list.map((p) => (
+        <span key={p.id} className="tb-sponsor">
+          <img src={p.logo_url} alt={p.name} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TeamCol({ team, meta, chip }: { team: TeamRef | null; meta?: string; chip?: React.ReactNode }) {
+  const tx = useT();
+  return (
+    <div className="tb-team">
+      <TeamCrest team={team} size={280} />
+      <div className="tb-team-name">{team?.name || tx("Aniqlanmagan")}</div>
+      {meta && <div className="tb-team-meta">{meta}</div>}
+      {chip}
+    </div>
+  );
+}
+
+function CardChip({ card, used }: { card: SecretCard; used: boolean }) {
+  const tx = useT();
+  return (
+    <div className={`tb-chip${used ? " used" : ""}`}>
+      <img src={CARD_POSTER(card)} alt="" />
+      <div>
+        <div className="tb-chip-k">SECRET CARD</div>
+        <div className="tb-chip-v">{tx(CARD_LABEL[card])}{used ? tx(" · ishlatildi") : ""}</div>
+      </div>
+    </div>
+  );
+}
+
+function EventIcon({ e }: { e: MatchEvent }) {
+  if (e.type === "yellow") return <span className="tb-card-y" />;
+  if (e.type === "red" || e.type === "second_yellow") return <span className="tb-card-r" />;
+  return <span className={`tb-ball${e.type === "own_goal" ? " og" : ""}`} />;
+}
+
+const minuteOf = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_minute}′` : `${e.minute}′`);
+
+function Events({ d }: { d: MatchDetail }) {
+  const tx = useT();
+  const list = d.events.filter((e) => SHOWN_EVENTS.includes(e.type));
+  const side = (s: "home" | "away") => list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-4);
+  const row = (e: MatchEvent, s: "home" | "away") => {
+    const note = e.type === "penalty_goal" ? tx("(P)") : e.type === "own_goal" ? tx("(AG)") : "";
+    const parts = [
+      <EventIcon key="i" e={e} />,
+      <span key="p" className="tb-ev-p">{e.player_name || "—"}</span>,
+      note ? <span key="n" className="tb-ev-n">{note}</span> : null,
+      e.value === 2 ? <span key="x" className="tb-ev-x">×2</span> : null,
+      <span key="m" className="tb-ev-m">{minuteOf(e)}</span>,
+    ];
+    return <div key={e.id} className="tb-ev">{s === "home" ? parts : parts.reverse()}</div>;
+  };
+  return (
+    <div className="tb-events">
+      <div className="tb-events-col">{side("home").map((e) => row(e, "home"))}</div>
+      <div className="tb-events-col right">{side("away").map((e) => row(e, "away"))}</div>
+    </div>
+  );
+}
+
+function Score({ m }: { m: Match }) {
+  return <div className="tb-score">{m.home_score ?? 0} : {m.away_score ?? 0}</div>;
+}
+
+// ---------- live ----------
+
+type GoalShow = { id: number; side: "home" | "away"; player: string; minute: string; note: string; x2: boolean };
+
+function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boolean }) {
+  const tx = useT();
+  const m = d.match;
+  const phase = livePhase(m, now);
+  const half = halfNo(m);
+
+  // a goal that arrives over the stream gets the full screen for 8 seconds
+  const seen = useRef<Set<number> | null>(null);
+  const [goals, setGoals] = useState<GoalShow[]>([]);
+  useEffect(() => {
+    const goalsNow = d.events.filter(isGoal);
+    if (seen.current === null) { // the first snapshot: goals already scored are not news
+      seen.current = new Set(goalsNow.map((e) => e.id));
+      return;
+    }
+    const fresh = goalsNow.filter((e) => !seen.current!.has(e.id));
+    fresh.forEach((e) => seen.current!.add(e.id));
+    if (fresh.length) {
+      setGoals((q) => [
+        ...q,
+        ...fresh.map((e) => ({
+          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x2: e.value === 2,
+          note: e.type === "penalty_goal" ? "(P)" : e.type === "own_goal" ? "(AG)" : "",
+        })),
+      ]);
+    }
+  }, [d.events]);
+  // the queue: each goal 8 s
+  const goal = goals[0];
+  useEffect(() => {
+    if (!goal) return;
+    const t = setTimeout(() => setGoals((q) => q.slice(1)), 8000);
+    return () => clearTimeout(t);
+  }, [goal]);
+
+  if (goal) return <GoalScreen m={m} g={goal} />;
+
+  if (m.period === "HT") {
+    return (
+      <div className="tb-screen">
+        <TopBar m={m} badge={tx("TANAFFUS")} badgeKind="plain" />
+        <Main m={m} d={d} center={<><span className="tb-pill dark">{tx("TANAFFUS")}</span><Score m={m} /></>} />
+        <Events d={d} />
+      </div>
+    );
+  }
+
+  if (phase.kind === "card-show") return <CardsShow d={d} half={m.sc_half || half} now={now} sound={sound} />;
+
+  if (phase.kind === "card-count") {
+    return (
+      <div className="tb-screen tb-count">
+        <div className="tb-count-k">SECRET CARD</div>
+        <div className="tb-count-n">{phase.left}</div>
+        <div className="tb-count-sub">{tx("Kartalar ochilmoqda…")}</div>
+        <MiniScore m={m} extra={mmss(clockSec(m, now))} />
+      </div>
+    );
+  }
+
+  if (phase.kind === "red-flash") {
+    return (
+      <div className="tb-screen tb-redflash">
+        <div className="tb-redball" />
+        <div className="tb-redflash-t">{tx("QIZIL TO‘P!")}</div>
+        <div className="tb-redflash-s">{tx("Oxirgi {0} daqiqa  ·  har bir gol = 2 gol", m.red_ball_minutes)}</div>
+        <div className="tb-x2">GOL ×2</div>
+      </div>
+    );
+  }
+
+  const red = phase.kind === "red";
+  const paused = !m.clock_started_at;
+  const timer = mmss(clockSec(m, now));
+  const chip = (side: "home" | "away") => {
+    const c = cardOf(d, half, side);
+    return c ? <CardChip card={c.card} used={c.used} /> : undefined;
+  };
+  let pill: React.ReactNode = <span className="tb-pill lime">{half === 1 ? tx("1-TAYM") : m.period === "ET" ? tx("QO‘SHIMCHA VAQT") : tx("2-TAYM")}</span>;
+  if (phase.kind === "card-pick") pill = <span className="tb-pill red">{tx("PAUZA · SECRET CARD")}</span>;
+  else if (red) pill = <span className="tb-pill red">{tx("QIZIL TO‘P  ·  GOL ×2")}</span>;
+  else if (paused && inPlay(m)) pill = <span className="tb-pill dark">{tx("PAUZA")}</span>;
+
+  const pick = phase.kind === "card-pick";
+  const wait = (side: "home" | "away") =>
+    cardOf(d, half, side) ? undefined : (
+      <div className="tb-wait"><b>?</b>{tx("Karta tanlanmoqda…")}</div>
+    );
+
+  return (
+    <div className={`tb-screen${red ? " tb-redmode" : ""}`}>
+      <TopBar m={m} badge={pick || (paused && inPlay(m)) ? tx("PAUZA") : red ? tx("QIZIL TO‘P") : tx("JONLI")} />
+      {phase.kind === "card-soon" && (
+        <Banner kind="card" title={tx("SECRET CARD yaqinlashmoqda")} sub={tx("{0}-daqiqada taymer to‘xtaydi · har bir jamoa bitta karta oladi", m.card_minute)} left={phase.left} />
+      )}
+      {phase.kind === "red-soon" && (
+        <Banner kind="red" title={tx("QIZIL TO‘P {0}:00 da", (m.half_minutes || 45) * half - (m.red_ball_minutes || 0))} sub={tx("Oxirgi {0} daqiqada har bir gol 2 gol hisoblanadi", m.red_ball_minutes)} left={phase.left} />
+      )}
+      <Main
+        m={m}
+        d={d}
+        center={
+          <>
+            {pill}
+            <Score m={m} />
+            <div className={`tb-timer${red ? " red" : paused ? " paused" : ""}`}>{timer}</div>
+            {red && <div className="tb-x2note">{tx("har bir gol = 2 gol")}</div>}
+          </>
+        }
+        homeChip={pick ? wait("home") : chip("home")}
+        awayChip={pick ? wait("away") : chip("away")}
+      />
+      <Events d={d} />
+    </div>
+  );
+}
+
+function Main({ m, center, homeChip, awayChip }: { m: Match; d: MatchDetail; center: React.ReactNode; homeChip?: React.ReactNode; awayChip?: React.ReactNode }) {
+  return (
+    <div className="tb-main">
+      <TeamCol team={m.home} chip={homeChip} />
+      <div className="tb-center">{center}</div>
+      <TeamCol team={m.away} chip={awayChip} />
+    </div>
+  );
+}
+
+function Banner({ kind, title, sub, left }: { kind: "card" | "red"; title: string; sub: string; left: number }) {
+  const tx = useT();
+  return (
+    <div className={`tb-banner ${kind}`}>
+      {kind === "red" ? <span className="tb-banner-ball" /> : <span className="tb-banner-cards"><i /><i /></span>}
+      <div className="tb-banner-t">
+        <b>{title}</b>
+        <span>{sub}</span>
+      </div>
+      <div className="tb-banner-c">
+        <small>{tx("QOLDI")}</small>
+        <b>{mmss(Math.ceil(left))}</b>
+      </div>
+    </div>
+  );
+}
+
+function MiniScore({ m, extra }: { m: Match; extra?: string }) {
+  const tx = useT();
+  return (
+    <div className="tb-mini">
+      <TeamCrest team={m.home} size={72} />
+      <span className="tb-mini-n">{m.home?.short_name || m.home?.name || tx("Aniqlanmagan")}</span>
+      <span className="tb-mini-s">{m.home_score ?? 0} : {m.away_score ?? 0}</span>
+      <span className="tb-mini-n">{m.away?.short_name || m.away?.name || tx("Aniqlanmagan")}</span>
+      <TeamCrest team={m.away} size={72} />
+      {extra && <span className="tb-mini-x">{extra}</span>}
+    </div>
+  );
+}
+
+function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
+  const tx = useT();
+  const team = g.side === "home" ? m.home : m.away;
+  return (
+    <div className={`tb-screen tb-goal${g.x2 ? " x2" : ""}`}>
+      <TeamCrest team={team} size={180} />
+      <div className="tb-goal-row">
+        <div className="tb-goal-t">{tx("GOL!")}</div>
+        {g.x2 && <div className="tb-goal-x2">×2</div>}
+      </div>
+      <div className="tb-goal-who">
+        {g.player || team?.name || ""} <span>{g.minute}{g.note ? `  ${g.note}` : ""}</span>
+      </div>
+      <MiniScore m={m} />
+    </div>
+  );
+}
+
+/** Secret cards: the home card video, the away card video, then both cards. */
+function CardsShow({ d, half, now, sound }: { d: MatchDetail; half: number; now: number; sound: boolean }) {
+  const tx = useT();
+  const m = d.match;
+  const home = cardOf(d, half, "home");
+  const away = cardOf(d, half, "away");
+  const showAt = m.sc_show_at ? new Date(m.sc_show_at).getTime() : 0;
+  // a screen that opens late (or reloads) skips straight to the result
+  const [step, setStep] = useState<0 | 1 | 2>(() => (showAt && now - showAt > SHOW_WINDOW * 1000 ? 2 : 0));
+  useEffect(() => {
+    setStep(showAt && Date.now() - showAt > SHOW_WINDOW * 1000 ? 2 : 0);
+  }, [showAt]);
+  const queue = [home && { side: "home" as const, c: home }, away && { side: "away" as const, c: away }].filter(Boolean) as { side: "home" | "away"; c: NonNullable<typeof home> }[];
+  const cur = step < 2 ? queue[step] : undefined;
+
+  if (cur) {
+    const team = cur.side === "home" ? m.home : m.away;
+    return (
+      <div className="tb-screen tb-video">
+        <CardVideo key={`${showAt}-${step}`} card={cur.c.card} sound={sound} onEnd={() => setStep((s) => (s + 1 >= queue.length ? 2 : ((s + 1) as 1)))} />
+        <div className="tb-vtag">
+          <TeamCrest team={team} size={72} />
+          <div>
+            <small>{tx("KARTA TUSHDI")}</small>
+            <b>{team?.name || ""}</b>
+          </div>
+        </div>
+        <div className="tb-vstep">{step + 1} / {queue.length}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="tb-screen">
+      <TopBar m={m} badge={tx("PAUZA")} />
+      <div className="tb-result">
+        <div className="tb-result-k">{tx("SECRET CARD  ·  {0}-TAYM", half)}</div>
+        <div className="tb-result-row">
+          {(["home", "away"] as const).map((side) => {
+            const c = cardOf(d, half, side);
+            const team = side === "home" ? m.home : m.away;
+            return (
+              <div key={side} className="tb-result-col">
+                <div className="tb-result-team"><TeamCrest team={team} size={72} /><span>{team?.name}</span></div>
+                {c && <img className="tb-result-img" src={CARD_POSTER(c.card)} alt="" />}
+                <div className="tb-result-name">{c ? tx(CARD_LABEL[c.card]) : "—"}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="tb-result-note"><i />{tx("Taymer {0} da to‘xtatilgan · o‘yin hakam ishorasidan keyin davom etadi", mmss(clockSec(m, now)))}</div>
+      </div>
+    </div>
+  );
+}
+
+function CardVideo({ card, sound, onEnd }: { card: SecretCard; sound: boolean; onEnd: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = !sound;
+    v.play().catch(() => {
+      // autoplay with sound refused: play muted
+      v.muted = true;
+      v.play().catch(() => onEnd());
+    });
+    // a broken file must not hold the screen
+    const guard = setTimeout(onEnd, 20_000);
+    return () => clearTimeout(guard);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <>
+      <video
+        ref={ref}
+        className="tb-video-el"
+        src={CARD_VIDEO(card)}
+        poster={CARD_POSTER(card)}
+        playsInline
+        preload="auto"
+        onEnded={() => setTimeout(onEnd, 1200)}
+        onError={onEnd}
+        onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime / (e.currentTarget.duration || 1))}
+      />
+      <div className="tb-vbar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+    </>
+  );
+}
+
+// ---------- before, after, between matches ----------
+
+function TodayChips({ today, currentId }: { today: Match[]; currentId?: number }) {
+  const tx = useT();
+  return (
+    <div className="tb-today">
+      <span className="tb-today-k">{tx("BUGUN")}</span>
+      {today.slice(0, 4).map((x) => (
+        <span key={x.id} className={`tb-today-chip${x.id === currentId ? " cur" : ""}`}>
+          <b>{x.kickoff_at ? fmtHM(x.kickoff_at) : "—"}</b>
+          {x.home?.name || "?"} — {x.away?.name || "?"}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PreScreen({ m, now, today }: { m: Match; now: number; today: Match[] }) {
+  const tx = useT();
+  const left = m.kickoff_at ? (new Date(m.kickoff_at).getTime() - now) / 1000 : 0;
+  return (
+    <div className="tb-screen">
+      <TopBar m={m} badge={m.kickoff_at ? tx("BUGUN {0}", fmtHM(m.kickoff_at)) : undefined} badgeKind="upcoming" />
+      <Main
+        m={m}
+        d={{} as MatchDetail}
+        center={
+          <>
+            <div className="tb-pre-k">{left > 0 ? tx("BOSHLANISHIGA") : tx("HADEMAY BOSHLANADI")}</div>
+            <div className="tb-pre-n">{left > 0 ? (left >= 3600 ? `${Math.floor(left / 3600)}:${mmss(left % 3600)}` : mmss(left)) : "00:00"}</div>
+            <div className="tb-pre-v">{[m.venue, m.kickoff_at && fmtHM(m.kickoff_at)].filter(Boolean).join("  ·  ")}</div>
+          </>
+        }
+      />
+      {today.length > 1 && <TodayChips today={today} currentId={m.id} />}
+    </div>
+  );
+}
+
+function FullTimeScreen({ d, today, now }: { d: MatchDetail; today: Match[]; now: number }) {
+  const tx = useT();
+  const m = d.match;
+  const next = today.filter((x) => x.status === "scheduled" && x.kickoff_at && new Date(x.kickoff_at).getTime() > now - 30 * 60e3)[0];
+  return (
+    <div className="tb-screen">
+      <TopBar m={m} badge={tx("YAKUNLANDI")} badgeKind="done" />
+      <Main
+        m={m}
+        d={d}
+        center={
+          <>
+            <span className="tb-pill dark">{tx("YAKUNLANDI")}</span>
+            <Score m={m} />
+            {m.home_pen != null && m.away_pen != null && <div className="tb-pre-v">{tx("Penaltilar {0}:{1}", m.home_pen, m.away_pen)}</div>}
+            {next && <div className="tb-pre-v">{tx("Keyingi o‘yin  {0}  ·  {1} — {2}", next.kickoff_at ? fmtHM(next.kickoff_at) : "", next.home?.name || "?", next.away?.name || "?")}</div>}
+          </>
+        }
+      />
+      <Events d={d} />
+    </div>
+  );
+}
+
+function DayScreen({ today, now }: { today: Match[]; now: number }) {
+  const tx = useT();
+  const first = today[0];
+  const day = first?.kickoff_at ? new Intl.DateTimeFormat("uz-UZ", { timeZone: TZ, day: "numeric", month: "long", weekday: "long" }).format(new Date(first.kickoff_at)) : "";
+  const nextId = today.find((x) => x.status === "scheduled" && x.kickoff_at && new Date(x.kickoff_at).getTime() > now - 30 * 60e3)?.id;
+  return (
+    <div className="tb-screen">
+      <TopBar m={null} badge={tx("O‘YIN KUNI")} badgeKind="plain" />
+      <div className="tb-day">
+        <div className="tb-day-t">{[day, first?.venue].filter(Boolean).join("  ·  ")}</div>
+        {today.slice(0, 5).map((x) => {
+          const st = x.status === "finished" ? "done" : x.id === nextId ? "next" : "later";
+          return (
+            <div key={x.id} className={`tb-day-row ${st}`}>
+              <span className="tb-day-time">{x.kickoff_at ? fmtHM(x.kickoff_at) : "—"}</span>
+              <span className="tb-day-team home"><b>{x.home?.name || "?"}</b><TeamCrest team={x.home} size={72} /></span>
+              <span className="tb-day-score">{x.status === "finished" ? `${x.home_score ?? 0} : ${x.away_score ?? 0}` : "—"}</span>
+              <span className="tb-day-team"><TeamCrest team={x.away} size={72} /><b>{x.away?.name || "?"}</b></span>
+              <span className="tb-day-st">
+                {st === "done"
+                  ? tx("YAKUNLANDI")
+                  : st === "next" && x.kickoff_at
+                    ? tx("KEYINGI · {0} daq", Math.max(0, Math.round((new Date(x.kickoff_at).getTime() - now) / 60e3)))
+                    : tx("KUTILMOQDA")}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function IdleScreen() {
+  const tx = useT();
+  return (
+    <div className="tb-screen tb-idle">
+      <img src="/tablo/league-emblem.png" alt="" />
+      <div className="tb-idle-t">United Media Football League</div>
+      <div className="tb-idle-s">{tx("Bugun o‘yin yo‘q")}</div>
+    </div>
+  );
+}

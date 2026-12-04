@@ -71,10 +71,15 @@ func run() error {
 	// Telegram Live-pult: runs inside the API and calls the same handlers in-process
 	if cfg.TelegramToken != "" {
 		bot := tgbot.New(tgbot.Options{Token: cfg.TelegramToken, APIURL: cfg.TelegramAPIURL, DB: conn, Tokens: server.Tokens, Roles: server.Roles, API: handler})
+		// Secret cards and the red ball: the bot tells operators what to do
+		server.OnSignal = func(sig api.MatchSignal) { bot.Notify(ctx, sig.MatchID, sig.Half, sig.Kind) }
 		go bot.Run(ctx)
 	} else {
 		slog.Info("telegram bot disabled: TELEGRAM_BOT_TOKEN is empty")
 	}
+	// match rules: the clock stops at the Secret card minute, Live-pult signals
+	// (started after OnSignal is set)
+	go server.RunMatchRules(ctx)
 	// Media reja: a separate bot for team managers and moderators
 	if cfg.MediaBotToken != "" {
 		if cfg.MediaBotToken == cfg.TelegramToken {

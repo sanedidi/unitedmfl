@@ -44,6 +44,16 @@ func header(ctx context.Context, m *match, now time.Time) string {
 		sb.WriteString(status + "\n")
 	}
 	sb.WriteString(fmt.Sprintf("\n<b>%s</b>   <b>%d : %d</b>   <b>%s</b>\n", esc(m.teamName(ctx, "home")), score(m.HomeScore), score(m.AwayScore), esc(m.teamName(ctx, "away"))))
+	if m.inHalfPlay() {
+		sb.WriteString("⏱ <b>" + mmss(m, now) + "</b>")
+		if m.ClockStartedAt == nil {
+			sb.WriteString(tr(ctx, " · ⏸ taymer to‘xtatilgan"))
+		}
+		sb.WriteString("\n")
+		if m.redBall(now) {
+			sb.WriteString(tr(ctx, "🔴 <b>QIZIL TO‘P</b> · har bir gol = 2 gol\n"))
+		}
+	}
 	if m.HomePen != nil && m.AwayPen != nil {
 		sb.WriteString(trf(ctx, "Penaltilar: <b>%d:%d</b>\n", *m.HomePen, *m.AwayPen))
 	}
@@ -69,10 +79,32 @@ func newestFirst(evs []event) []event {
 	return out
 }
 
+// cardsLine lists the Secret cards of the match: «🃏 1-taym: A1 — +1 O‘yinchi · …».
+func cardsLine(ctx context.Context, d *matchDetail) string {
+	var sb strings.Builder
+	for half := 1; half <= 2; half++ {
+		var parts []string
+		for _, side := range []string{"home", "away"} {
+			if c := d.cardOf(half, side); c != nil {
+				p := esc(d.Match.teamName(ctx, side)) + " — " + tr(ctx, cardLabel[c.Card])
+				if c.Used {
+					p += tr(ctx, " (ishlatildi)")
+				}
+				parts = append(parts, p)
+			}
+		}
+		if len(parts) > 0 {
+			sb.WriteString(trf(ctx, "🃏 %d-taym: %s\n", half, strings.Join(parts, " · ")))
+		}
+	}
+	return sb.String()
+}
+
 func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() time.Time) (string, *inlineKeyboard) {
 	m := &d.Match
 	var sb strings.Builder
 	sb.WriteString(header(ctx, m, now()))
+	sb.WriteString(cardsLine(ctx, d))
 
 	evs := newestFirst(d.Events)
 	if len(evs) > 0 {
@@ -87,6 +119,18 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 	}
 
 	rows := [][]button{}
+	// Secret cards and the red ball come first: they stop the game
+	if m.inHalfPlay() {
+		if m.ScStage != "" {
+			rows = append(rows, []button{{Text: tr(ctx, "🃏 Secret card — kartalarni tanlash"), Data: fmt.Sprintf("K:%d", m.ID)}})
+		}
+		if m.redBall(now()) && m.RedBallAckHalf < m.halfNo() {
+			rows = append(rows, []button{{Text: tr(ctx, "🔴 Qizil to‘p tashlandi"), Data: fmt.Sprintf("B:%d", m.ID)}})
+		}
+		if m.ClockStartedAt == nil {
+			rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
+		}
+	}
 	if isLive(m) && m.Period != "HT" {
 		sb.WriteString(trf(ctx, "\nHodisa qaysi jamoaga: <b>%s</b>", esc(m.teamName(ctx, side))))
 		mark := func(s string) string {
@@ -102,6 +146,8 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 		list := kinds
 		if m.Period == "PEN" {
 			list = shootoutKinds
+		} else if m.redBall(now()) {
+			list = redBallKinds
 		}
 		for i := 0; i < len(list); i += 2 {
 			row := []button{{Text: tr(ctx, list[i].label), Data: fmt.Sprintf("E:%d:%s", m.ID, list[i].code)}}
@@ -110,6 +156,9 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 			}
 			rows = append(rows, row)
 		}
+	}
+	if m.inHalfPlay() && m.ClockStartedAt != nil {
+		rows = append(rows, []button{{Text: tr(ctx, "⏯ Taymerni to‘xtatish"), Data: fmt.Sprintf("Z:%d", m.ID)}})
 	}
 	if m.Status != "finished" && m.Status != "cancelled" && m.Status != "postponed" {
 		for _, st := range nextPeriods[m.Period] {
@@ -142,6 +191,9 @@ func pickerScreen(ctx context.Context, d *matchDetail, p *pending, now time.Time
 	}
 	if p.kind.typ == "own_goal" {
 		sb.WriteString(tr(ctx, "<i>Gol raqib jamoasi hisobiga yoziladi.</i>\n"))
+	}
+	if isGoal(p.kind.typ) && m.redBall(now) {
+		sb.WriteString(tr(ctx, "🔴 <b>Qizil to‘p:</b> gol 2 gol bo‘lib yoziladi.\n"))
 	}
 	sb.WriteString("\n" + prompt)
 	if len(p.people) == 0 {
@@ -189,9 +241,81 @@ func logScreen(ctx context.Context, d *matchDetail) (string, *inlineKeyboard) {
 		if who == "" {
 			who = m.teamName(ctx, e.Side)
 		}
-		label := fmt.Sprintf("🗑 %s %s %s", minuteLabel(e.Minute, e.ExtraMinute), eventIcon[e.Type], surname(who))
+		x2 := ""
+		if e.Value == 2 {
+			x2 = "×2 "
+		}
+		label := fmt.Sprintf("🗑 %s %s %s%s", minuteLabel(e.Minute, e.ExtraMinute), eventIcon[e.Type], x2, surname(who))
 		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("D:%d:%d", m.ID, e.ID)}})
 	}
 	rows = append(rows, []button{{Text: tr(ctx, "⬅️ Pultga qaytish"), Data: fmt.Sprintf("M:%d", m.ID)}})
+	return sb.String(), &inlineKeyboard{Rows: rows}
+}
+
+func isGoal(typ string) bool { return typ == "goal" || typ == "penalty_goal" || typ == "own_goal" }
+
+// cardsScreen: pick the Secret card of each team, show the videos on the big
+// screen, resume the clock.
+func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *inlineKeyboard) {
+	m := &d.Match
+	half := m.halfNo()
+	var sb strings.Builder
+	sb.WriteString(trf(ctx, "🃏 <b>Secret card · %d-taym</b>\n", half))
+	sb.WriteString(fmt.Sprintf("<b>%s</b>   <b>%d : %d</b>   <b>%s</b>\n", esc(m.teamName(ctx, "home")), score(m.HomeScore), score(m.AwayScore), esc(m.teamName(ctx, "away"))))
+	if m.ClockStartedAt == nil {
+		sb.WriteString(trf(ctx, "⏸ Taymer <b>%s</b> da to‘xtatilgan.\n", mmss(m, now)))
+	} else {
+		sb.WriteString(trf(ctx, "⏱ Taymer ishlayapti: <b>%s</b>\n", mmss(m, now)))
+	}
+	sb.WriteString("\n")
+	both := true
+	for _, side := range []string{"home", "away"} {
+		c := d.cardOf(half, side)
+		name := "—"
+		if c != nil {
+			name = tr(ctx, cardLabel[c.Card])
+		} else {
+			both = false
+		}
+		sb.WriteString(fmt.Sprintf("<b>%s</b>: %s\n", esc(m.teamName(ctx, side)), name))
+	}
+	switch {
+	case m.ScStage == "show":
+		sb.WriteString(tr(ctx, "\n📺 Videolar katta ekranda. Penalti bo‘lsa — golni pultdan kiriting, keyin «Davom etish»."))
+	case both:
+		sb.WriteString(tr(ctx, "\nKartalar tanlandi — «Ekranga chiqarish» ni bosing."))
+	default:
+		sb.WriteString(tr(ctx, "\nHar bir jamoa qaysi kartani olganini tanlang."))
+	}
+
+	rows := [][]button{}
+	for _, side := range []string{"home", "away"} {
+		sc := "h"
+		if side == "away" {
+			sc = "a"
+		}
+		rows = append(rows, []button{{Text: "⬇️ " + m.teamName(ctx, side), Data: "N"}})
+		c := d.cardOf(half, side)
+		var row []button
+		for _, code := range cardCodes {
+			t := tr(ctx, cardShort[code])
+			if c != nil && c.Card == code {
+				t = "✅ " + t
+			}
+			row = append(row, button{Text: t, Data: fmt.Sprintf("C:%d:%s:%s", m.ID, sc, code)})
+		}
+		rows = append(rows, row[:2], row[2:])
+	}
+	if both {
+		label := tr(ctx, "📺 Ekranga chiqarish (2 video)")
+		if m.ScStage == "show" {
+			label = tr(ctx, "🔁 Videolarni qayta ko‘rsatish")
+		}
+		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("V:%d", m.ID)}})
+	}
+	if m.inHalfPlay() && m.ClockStartedAt == nil {
+		rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
+	}
+	rows = append(rows, []button{{Text: tr(ctx, "🔄 Yangilash"), Data: fmt.Sprintf("K:%d", m.ID)}, {Text: tr(ctx, "⬅️ Pultga qaytish"), Data: fmt.Sprintf("M:%d", m.ID)}})
 	return sb.String(), &inlineKeyboard{Rows: rows}
 }

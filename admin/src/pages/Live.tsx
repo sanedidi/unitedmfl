@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, type Page } from "@/lib/api";
 import { useLoad } from "@/lib/hooks";
 import { EVENT_LABEL, fmtDate, fmtShort, jerseyCmp, uid } from "@/lib/format";
-import type { LineupRow, Match, MatchDetail, Player } from "@/lib/types";
+import type { LineupRow, Match, MatchDetail, MatchEvent, Player, SecretCard } from "@/lib/types";
 import { Badge, Crest, Empty, ErrorBox, Loading, Modal, useConfirm, useToast } from "@/components/ui";
 import { I } from "@/components/Icons";
 import { StageTag, StatusBadge } from "./Matches";
@@ -54,17 +54,40 @@ const QKEY = "umfl.live.queue";
 const loadQueue = (): Queued[] => { try { return JSON.parse(localStorage.getItem(QKEY) || "[]"); } catch { return []; } };
 const saveQueue = (q: Queued[]) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch { /* ignore */ } };
 
+const PLAY = ["1H", "2H", "ET"];
+const halfLen = (m: Match) => m.half_minutes || 45;
+const halfNo = (m: Match) => (m.period === "2H" ? 2 : 1);
+/** Seconds of play since kick-off (the clock stops in a pause). */
+function clockSec(m: Match, offset: number) {
+  if (!m.clock_started_at) return m.clock_offset_sec;
+  return m.clock_offset_sec + Math.max(0, (Date.now() + offset - new Date(m.clock_started_at).getTime()) / 1000);
+}
+/** Seconds into the current half. */
+const inHalf = (m: Match, offset: number) => clockSec(m, offset) - (halfNo(m) - 1) * halfLen(m) * 60;
+const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
 function clockMinute(m: Match, offset: number): { minute: number; extra: number; label: string } {
-  if (!m.clock_started_at) {
+  if (!PLAY.includes(m.period)) {
     const base = Math.floor(m.clock_offset_sec / 60);
     return { minute: Math.max(base, 0), extra: 0, label: m.period === "HT" ? tx("Tanaffus") : m.period === "PEN" ? tx("Penaltilar") : m.period === "FT" ? tx("Yakunlandi") : "—" };
   }
-  const total = m.clock_offset_sec + Math.max(0, (Date.now() + offset - new Date(m.clock_started_at).getTime()) / 1000);
+  const total = clockSec(m, offset);
   const min = Math.floor(total / 60) + 1;
-  const cap = m.period === "1H" ? 45 : m.period === "2H" ? 90 : 120;
-  if (min > cap) return { minute: cap, extra: min - cap, label: `${cap}+${min - cap}′` };
-  return { minute: min, extra: 0, label: `${min}′` };
+  const h = halfLen(m);
+  const cap = m.period === "1H" ? h : m.period === "2H" ? 2 * h : 2 * h + 10;
+  const pause = m.clock_started_at ? "" : "⏸ ";
+  if (min > cap) return { minute: cap, extra: min - cap, label: `${pause}${cap}+${min - cap}′` };
+  return { minute: min, extra: 0, label: `${pause}${min}′` };
 }
+
+const CARD_LABEL: Record<SecretCard, string> = {
+  plus: tx("+1 O‘yinchi"),
+  freeze: tx("O‘yinchini muzlatish"),
+  penalty: tx("Penalti"),
+  blank: tx("Bo‘sh karta"),
+};
+const CARD_ICON: Record<SecretCard, string> = { plus: "➕", freeze: "❄️", penalty: "🎯", blank: "▫️" };
+const GOALS = ["goal", "penalty_goal", "own_goal"];
 
 const NEXT: Record<string, { period: string; label: string; primary?: boolean }[]> = {
   "": [{ period: "1H", label: tx("Matchni boshlash"), primary: true }],
@@ -122,7 +145,7 @@ export function LiveConsolePage() {
     return () => es.close();
   }, [matchId, load]);
   useEffect(() => {
-    const t = setInterval(() => tick((x) => x + 1), 5000);
+    const t = setInterval(() => tick((x) => x + 1), 1000);
     const on = () => setOnline(true), off = () => setOnline(false);
     window.addEventListener("online", on); window.addEventListener("offline", off);
     return () => { clearInterval(t); window.removeEventListener("online", on); window.removeEventListener("offline", off); };
@@ -184,6 +207,33 @@ export function LiveConsolePage() {
     }
   }
 
+  /** Secret card, red ball and the clock pause: plain API calls (not queued — they need the server state). */
+  async function rule(path: string, body: unknown, label?: string, method: "post" | "put" = "post") {
+    try {
+      const r = method === "put" ? await api.put<MatchDetail>(`/admin/matches/${m.id}${path}`, body) : await api.post<MatchDetail>(`/admin/matches/${m.id}${path}`, body);
+      if (r && (r as MatchDetail).match) apply(r as MatchDetail);
+      else load();
+      if (label) toast(label);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : tx("Xato"), "error");
+      load();
+    }
+  }
+
+  async function toggleX2(e: MatchEvent) {
+    const value = e.value === 2 ? 1 : 2;
+    try {
+      await api.patch(`/admin/matches/${m.id}/events/${e.id}`, {
+        side: e.side, type: e.type, minute: e.minute, extra_minute: e.extra_minute, player_id: e.player_id, player_name: e.player_name,
+        related_player_id: e.related_player_id, related_player_name: e.related_player_name, note: e.note, payload: e.payload ?? null, value,
+      });
+      load();
+      toast(value === 2 ? tx("Gol 2 ta hisoblanadi") : tx("Gol 1 ta hisoblanadi"));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : tx("Xato"), "error");
+    }
+  }
+
   async function submit(body: Record<string, unknown>, label: string) {
     const item: Queued = { key: uid(), matchId: m.id, body: { ...body, source: "live" }, label };
     const q = [...loadQueue(), item];
@@ -225,11 +275,15 @@ export function LiveConsolePage() {
           <div>
             <div className="n tnum">{m.home_score ?? 0}:{m.away_score ?? 0}</div>
             <div className="clock" style={{ marginTop: 6 }}>{live ? clock.label : m.status === "scheduled" ? fmtDate(m.kickoff_at) : "FT"}</div>
+            {live && PLAY.includes(m.period) && <div className="small muted tnum">{mmss(clockSec(m, offset.current))}{!m.clock_started_at && ` · ${tx("taymer to‘xtatilgan")}`}</div>}
             {m.home_pen != null && <div className="small muted">{tx("pen. {0}:", m.home_pen)}{m.away_pen}</div>}
           </div>
           <div className="live-team"><Crest team={m.away} size={48} /><span>{m.away?.name}</span></div>
         </div>
         <div className="stack" style={{ gap: 8 }}>
+          {live && PLAY.includes(m.period) && (m.clock_started_at
+            ? <button className="btn btn-block" onClick={() => rule("/clock", { action: "pause" }, tx("Taymer to‘xtatildi"))}>⏸ {tx("Taymerni to‘xtatish")}</button>
+            : <button className="btn btn-lg btn-block btn-primary" onClick={() => rule("/clock", { action: "resume" }, tx("O‘yin davom etmoqda"))}>▶ {tx("Davom etish")}</button>)}
           {(NEXT[m.period] || []).map((n) => (
             <button key={n.period} className={`btn btn-lg btn-block ${n.primary ? (n.period === "FT" ? "btn-dark" : "btn-primary") : ""}`} onClick={() => setPeriod(n.period, n.label)}>
               {n.label}{n.period === "1H" && <I.radio size={18} />}
@@ -237,6 +291,8 @@ export function LiveConsolePage() {
           ))}
         </div>
       </div>
+
+      {live && <RulesPanel d={d} offset={offset.current} rule={rule} />}
 
       {live && (
         <>
@@ -274,6 +330,9 @@ export function LiveConsolePage() {
             <b className="tnum" style={{ width: 52 }}>{e.minute}{e.extra_minute ? `+${e.extra_minute}` : ""}′</b>
             <Crest team={e.side === "home" ? m.home : m.away} size={20} />
             <span className="grow ellipsis"><b>{EVENT_LABEL[e.type] || e.type}</b> · {e.type === "formation" ? e.note : e.player_name || "—"}{e.related_player_name && <span className="muted"> ↔ {e.related_player_name}</span>}</span>
+            {GOALS.includes(e.type) && (m.red_ball_minutes || e.value === 2) ? (
+              <button className={`btn btn-sm ${e.value === 2 ? "btn-danger" : "btn-ghost"}`} title={tx("Qizil to‘p: gol 2 ta hisoblanadi")} onClick={() => toggleX2(e)}>×2</button>
+            ) : null}
             <button className="btn btn-ghost btn-sm btn-icon" aria-label={tx("Bekor qilish")} onClick={() => undo(e.id, `${EVENT_LABEL[e.type]} · ${e.player_name}`)}><I.x size={16} /></button>
           </div>
         ))}
@@ -290,6 +349,92 @@ export function LiveConsolePage() {
       {action && (
         <EventSheet action={action} side={side} team={side === "home" ? m.home?.name || "" : m.away?.name || ""} clock={clock} lineup={lineup} squad={squad} shootout={pens}
           onClose={() => setAction(null)} onSubmit={submit} />
+      )}
+    </div>
+  );
+}
+
+/** Season-2 rules: Secret card at the card minute of each half, the red ball in the last minutes. */
+function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule: (path: string, body: unknown, label?: string, method?: "post" | "put") => void }) {
+  const m = d.match;
+  if (!(m.period === "1H" || m.period === "2H")) return null;
+  const half = halfNo(m);
+  const h = halfLen(m) * 60;
+  const t = inHalf(m, offset);
+  const cardAt = (m.card_minute || 0) * 60;
+  const redMin = m.red_ball_minutes || 0;
+  const redAt = h - redMin * 60;
+  const cards = (d.cards || []).filter((c) => c.half === (m.sc_stage ? m.sc_half || half : half));
+  const cardOf = (side: "home" | "away") => cards.find((c) => c.side === side);
+  const stage = m.sc_stage || "";
+  const cardDone = (m.sc_half || 0) >= half && !stage;
+  const showCards = cardAt > 0 && (stage || cards.length > 0 || t >= cardAt - 60);
+  const redOn = redMin > 0 && t >= redAt;
+  const redSoon = redMin > 0 && !redOn && t >= redAt - 60;
+  const acked = (m.red_ball_ack_half || 0) >= half;
+
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      {redOn && !acked && (
+        <div className="card card-pad stack" style={{ background: "var(--red-500)", color: "#fff", borderColor: "var(--red-500)", gap: 10 }}>
+          <b style={{ fontSize: 20 }}>🔴 {tx("Qizil to‘pni maydonga tashlang!")}</b>
+          <span>{tx("Oxirgi {0} daqiqa: har bir gol 2 gol hisoblanadi.", redMin)}</span>
+          <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("Qizil to‘p tashlandi"))}>✅ {tx("Tashlandi")}</button>
+        </div>
+      )}
+      {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Qizil to‘p o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}
+      {redSoon && <div className="card card-pad small">⏳ {tx("Qizil to‘pga {0} qoldi — tayyorlaning", mmss(redAt - t))}</div>}
+
+      {cardAt > 0 && !stage && !cardDone && t < cardAt && t >= cardAt - 60 && (
+        <div className="card card-pad small">🃏 {tx("Secret card {0} dan keyin: taymer o‘zi to‘xtaydi", mmss(cardAt - t))}</div>
+      )}
+
+      {showCards && (
+        <div className="card">
+          <div className="card-head">
+            <h3>🃏 Secret card · {tx("{0}-taym", m.sc_half || half)}</h3>
+            {stage === "pick" && <span className="badge danger">{tx("Taymer to‘xtatilgan")}</span>}
+            {stage === "show" && <span className="badge live">{tx("Ekranda")}</span>}
+          </div>
+          <div className="card-pad stack" style={{ gap: 14 }}>
+            {(["home", "away"] as const).map((side) => {
+              const c = cardOf(side);
+              const team = side === "home" ? m.home : m.away;
+              return (
+                <div key={side} className="stack" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 8 }}><Crest team={team} size={20} /><b className="grow">{team?.name}</b>
+                    {c && !stage && (
+                      <button className={`btn btn-sm ${c.used ? "" : "btn-ghost"}`} onClick={() => rule("/cards", { half: c.half, side, card: "", used: !c.used }, undefined, "put")}>
+                        {c.used ? `✓ ${tx("Ishlatildi")}` : tx("Ishlatildi deb belgilash")}
+                      </button>
+                    )}
+                  </div>
+                  {stage === "pick" ? (
+                    <div className="seg" style={{ width: "100%", flexWrap: "wrap" }}>
+                      {(Object.keys(CARD_LABEL) as SecretCard[]).map((k) => (
+                        <button key={k} style={{ flex: "1 1 45%", padding: "10px 0" }} aria-pressed={c?.card === k}
+                          onClick={() => rule("/cards", { half: m.sc_half || half, side, card: c?.card === k ? "" : k }, undefined, "put")}>
+                          {CARD_ICON[k]} {CARD_LABEL[k]}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="small">{c ? `${CARD_ICON[c.card]} ${CARD_LABEL[c.card]}` : <span className="muted">{tx("Karta tanlanmagan")}</span>}</div>
+                  )}
+                </div>
+              );
+            })}
+            {stage === "pick" && (
+              <button className="btn btn-lg btn-block btn-primary" disabled={!cardOf("home") || !cardOf("away")} onClick={() => rule("/cards/show", {}, tx("Kartalar ekranga chiqarildi"))}>
+                📺 {tx("Ekranga chiqarish")}
+              </button>
+            )}
+            {stage === "show" && <div className="small muted">{tx("Kartalar videosi ekranda. Penalti yoki hakam ishorasidan keyin «Davom etish»ni bosing.")}</div>}
+            {!stage && !cards.length && !cardDone && (
+              <button className="btn btn-block" onClick={() => rule("/cards/start", {}, tx("Taymer to‘xtatildi — kartalarni tanlang"))}>🃏 {tx("Secret card — hozir")}</button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

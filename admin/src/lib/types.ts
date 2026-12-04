@@ -26,6 +26,15 @@ export type Match = {
   video_url: string;
   show_in_hero: boolean;
   published?: boolean;
+  // season-2 rules: half length, Secret card minute, red ball window (0 = off)
+  half_minutes?: number;
+  card_minute?: number;
+  red_ball_minutes?: number;
+  clock_paused?: boolean;
+  sc_stage?: "" | "pick" | "show";
+  sc_half?: number;
+  sc_show_at?: string | null;
+  red_ball_ack_half?: number;
   stage: { id: number; name: string; kind: string } | null;
   home: TeamRef | null;
   away: TeamRef | null;
@@ -44,7 +53,11 @@ export type MatchEvent = {
   note: string;
   source?: string;
   payload?: { slots?: Record<string, number> } | null;
+  value?: number; // 2 = a goal in the red-ball window
 };
+
+export type SecretCard = "plus" | "freeze" | "penalty" | "blank";
+export type MatchCard = { half: number; side: "home" | "away"; card: SecretCard; used: boolean };
 
 export type LineupRow = { side: "home" | "away"; player_id: number | null; player_name: string; number: string | null; position: string; role?: string; slot?: number | null; photo_url?: string; is_starter: boolean; is_captain: boolean };
 export type LineupMetaRow = { side: "home" | "away"; formation: string; status: "draft" | "published"; coach: string; assistant: string; published_at: string | null; updated_at: string };
@@ -56,6 +69,7 @@ export type MatchDetail = {
   lineup_meta?: LineupMetaRow[];
   officials: { id: number; side: string; role: string; name: string }[];
   protocol_pdf: string | null;
+  cards?: MatchCard[];
   server_time: string;
   row?: MatchRow;
 };
@@ -66,6 +80,7 @@ export type MatchRow = {
   home_ht: number | null; away_ht: number | null; home_et: number | null; away_et: number | null; home_pen: number | null; away_pen: number | null;
   attendance: number | null; added_time_1h: number | null; added_time_2h: number | null; banner_url: string; video_url: string; notes: string;
   published: boolean; show_in_hero: boolean;
+  half_minutes?: number; card_minute?: number; red_ball_minutes?: number;
 };
 
 export type Group = { id: number; season_id: number | null; name: string; code: string; ord: number; confirmed: boolean; created_at?: string; updated_at?: string };

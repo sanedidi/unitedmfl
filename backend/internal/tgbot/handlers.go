@@ -229,6 +229,62 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		text, kb := logScreen(ctx, d)
 		return tr(ctx, "Voqea allaqachon o‘chirilgan"), false, b.tg.edit(ctx, chatID, msgID, text, kb)
 
+	case "N": // a label button
+		return "", false, nil
+
+	case "K": // Secret cards
+		s.pending = nil
+		return "", false, b.showCards(ctx, op, chatID, msgID, id, nil)
+
+	case "C": // C:<match>:<h|a>:<card> — the card a team got; tapping it again clears it
+		side := "home"
+		if arg(2) == "a" {
+			side = "away"
+		}
+		d, err := b.loadMatch(ctx, op, id)
+		if err != nil {
+			return "", false, err
+		}
+		body := map[string]any{"side": side, "card": arg(3), "half": d.Match.halfNo()}
+		if c := d.cardOf(d.Match.halfNo(), side); c != nil && c.Card == arg(3) {
+			body["card"] = ""
+		}
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPut, fmt.Sprintf("/api/v1/admin/matches/%d/cards", id), body, "", &nd); err != nil {
+			return "", false, err
+		}
+		toast := "✅ " + d.Match.teamName(ctx, side) + ": " + tr(ctx, cardLabel[arg(3)])
+		if body["card"] == "" {
+			toast = tr(ctx, "Karta olib tashlandi")
+		}
+		return toast, false, b.showCards(ctx, op, chatID, msgID, id, &nd)
+
+	case "V": // videos on the big screen
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/cards/show", id), map[string]any{}, "", &nd); err != nil {
+			return "", false, err
+		}
+		return tr(ctx, "📺 Videolar katta ekranda"), false, b.showCards(ctx, op, chatID, msgID, id, &nd)
+
+	case "U", "Z": // resume / pause the clock
+		action, done := "resume", tr(ctx, "▶️ Taymer yoqildi")
+		if parts[0] == "Z" {
+			action, done = "pause", tr(ctx, "⏸ Taymer to‘xtatildi")
+		}
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/clock", id), map[string]string{"action": action}, "", &nd); err != nil {
+			return "", false, err
+		}
+		s.pending = nil
+		return done, false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+
+	case "B": // the red ball is on the pitch
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/red-ball", id), map[string]any{}, "", &nd); err != nil {
+			return "", false, err
+		}
+		return tr(ctx, "🔴 Qizil to‘p maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+
 	case "X":
 		eid, _ := strconv.ParseInt(arg(2), 10, 64)
 		err := b.call(ctx, op, http.MethodDelete, fmt.Sprintf("/api/v1/admin/matches/%d/events/%d", id, eid), nil, "", nil)
@@ -451,10 +507,29 @@ func (b *Bot) showConsole(ctx context.Context, op *operator, chatID int64, msgID
 			return err
 		}
 	}
-	side := b.sess(chatID).side[id]
+	ss := b.sess(chatID)
+	b.mu.Lock()
+	ss.watch = id
+	side := ss.side[id]
+	b.mu.Unlock()
 	if side == "" {
 		side = "home"
 	}
 	text, kb := consoleScreen(ctx, d, side, b.now)
+	return b.show(ctx, chatID, msgID, text, kb)
+}
+
+func (b *Bot) showCards(ctx context.Context, op *operator, chatID int64, msgID int, id int64, d *matchDetail) error {
+	if d == nil {
+		var err error
+		if d, err = b.loadMatch(ctx, op, id); err != nil {
+			return err
+		}
+	}
+	ss := b.sess(chatID)
+	b.mu.Lock()
+	ss.watch = id
+	b.mu.Unlock()
+	text, kb := cardsScreen(ctx, d, b.now())
 	return b.show(ctx, chatID, msgID, text, kb)
 }

@@ -147,6 +147,9 @@ function MatchForm({ detail, mode, onSaved }: { detail?: MatchDetail; mode: "mai
     { name: "status", label: tx("Holat"), type: "select", options: statusOpts },
     { name: "published", label: tx("Saytda ko‘rsatish"), type: "bool" },
     { name: "show_in_hero", label: tx("Bosh sahifadagi «Yaqin matchlar»da"), type: "bool" },
+    { name: "half_minutes", label: tx("Taym davomiyligi, daqiqa"), type: "number", hint: tx("Yangi mavsum: 20") },
+    { name: "card_minute", label: tx("Secret card daqiqasi"), type: "number", hint: tx("Har taymning shu daqiqasida taymer to‘xtaydi; 0 — o‘chiq") },
+    { name: "red_ball_minutes", label: tx("Qizil to‘p, oxirgi daqiqalar"), type: "number", hint: tx("Shu daqiqalarda har bir gol 2 gol; 0 — o‘chiq") },
     { name: "banner_url", label: tx("Match banneri"), type: "image" },
     { name: "notes", label: tx("Ichki izoh"), type: "textarea" },
   ];
@@ -167,7 +170,7 @@ function MatchForm({ detail, mode, onSaved }: { detail?: MatchDetail; mode: "mai
   ];
   const fields = mode === "main" ? mainFields : resultFields;
   const initial = useMemo(() => (detail?.row ? ({ ...detail.row } as Record<string, unknown>) : null), [detail?.row]);
-  const defaults = { season_id: activeSeason(seasons)?.id ?? "", status: "scheduled", published: true };
+  const defaults = { season_id: activeSeason(seasons)?.id ?? "", status: "scheduled", published: true, half_minutes: 20, card_minute: 7, red_ball_minutes: 3 };
   const form = useForm(fields, initial, defaults);
   const [busy, setBusy] = useState(false);
   // refs arrive asynchronously: fill the season for new matches once known

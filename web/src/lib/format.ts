@@ -80,16 +80,25 @@ export const POSITION_LABEL: Record<string, string> = lazyT({
   FW: "Hujumchi",
 });
 
+type ClockFields = Pick<Match, "period" | "clock_started_at" | "clock_offset_sec"> & Partial<Pick<Match, "half_minutes" | "clock_paused">>;
+
+/** Seconds of match time; serverOffsetMs corrects client clock skew. */
+export function matchSeconds(m: ClockFields, now = Date.now(), serverOffsetMs = 0) {
+  if (!m.clock_started_at) return m.clock_offset_sec;
+  const elapsed = Math.max(0, (now + serverOffsetMs - new Date(m.clock_started_at).getTime()) / 1000);
+  return m.clock_offset_sec + elapsed;
+}
+
 /** Current match minute from clock fields; serverOffsetMs corrects client clock skew. */
-export function matchMinute(m: Pick<Match, "period" | "clock_started_at" | "clock_offset_sec">, now = Date.now(), serverOffsetMs = 0) {
+export function matchMinute(m: ClockFields, now = Date.now(), serverOffsetMs = 0) {
   if (m.period === "HT") return "TAN";
   if (m.period === "PEN") return "PEN";
   if (m.period === "FT") return "FT";
-  if (!m.clock_started_at) return "";
-  const elapsed = Math.max(0, (now + serverOffsetMs - new Date(m.clock_started_at).getTime()) / 1000);
-  const total = m.clock_offset_sec + elapsed;
+  if (!m.clock_started_at && !m.clock_paused) return "";
+  const total = matchSeconds(m, now, serverOffsetMs);
   const minute = Math.floor(total / 60) + 1;
-  const cap = m.period === "1H" ? 45 : m.period === "2H" ? 90 : 120;
+  const half = m.half_minutes || 45;
+  const cap = m.period === "1H" ? half : m.period === "2H" ? half * 2 : half * 2 + 10;
   return minute > cap ? `${cap}+${minute - cap}'` : `${minute}'`;
 }
 
