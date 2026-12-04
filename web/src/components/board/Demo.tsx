@@ -103,8 +103,8 @@ export function useDemo(now: number): DemoFrame {
     const events: MatchEvent[] = [
       ev(1, "home", "goal", 3, players[0]),
       ev(2, "away", "yellow", 5, players[1]),
-      ...(goals >= 1 ? [{ ...ev(3, "home", "goal", 8, players[0]), value: 2 }] : []), // a media person
-      ...(goals >= 2 ? [{ ...ev(4, "away", "goal", 18, players[1]), value: 3 }] : []), // a media person, red ball
+      ...(goals >= 1 ? [{ ...ev(3, "home", "goal", 8, players[0]), value: 2, media: true }] : []), // a media person
+      ...(goals >= 2 ? [{ ...ev(4, "away", "goal", 18, players[1]), value: 3, media: true }] : []), // a media person, power ball
     ];
     const cards: MatchCard[] = step.cards
       ? [

@@ -99,7 +99,9 @@ const NEXT: Record<string, { period: string; label: string; primary?: boolean }[
   FT: [],
 };
 
-type Action = { type: string; label: string; cls?: string; icon?: React.ReactNode };
+type Action = { type: string; label: string; cls?: string; icon?: React.ReactNode; media?: boolean };
+// a goal by a media person: ×2, ×3 with the power ball (when the match has the rule on)
+const MEDIA_GOAL: Action = { type: "goal", label: tx("Media gol"), cls: "goal", icon: <span style={{ fontSize: 18 }}>⭐</span>, media: true };
 const ACTIONS: Action[] = [
   { type: "goal", label: tx("Gol"), cls: "goal", icon: <I.ball size={20} /> },
   { type: "yellow", label: tx("Sariq"), icon: <span className="card-y" /> },
@@ -309,8 +311,8 @@ export function LiveConsolePage() {
           </div>
           {mode === "events" && m.period !== "HT" && (
             <div className="action-grid">
-              {(pens ? SHOOTOUT : ACTIONS).map((a) => (
-                <button key={a.type} className={`action ${a.cls || ""}`} onClick={() => setAction(a)}>{a.icon}{a.label}</button>
+              {(pens ? SHOOTOUT : m.media_goal_bonus ? [ACTIONS[0], MEDIA_GOAL, ...ACTIONS.slice(1)] : ACTIONS).map((a) => (
+                <button key={a.type + (a.media ? "-media" : "")} className={`action ${a.cls || ""}`} onClick={() => setAction(a)}>{a.icon}{a.label}</button>
               ))}
             </div>
           )}
@@ -329,7 +331,7 @@ export function LiveConsolePage() {
           <div key={e.id} className="row" style={{ padding: "10px 16px", borderTop: "1px solid var(--border)" }}>
             <b className="tnum" style={{ width: 52 }}>{e.minute}{e.extra_minute ? `+${e.extra_minute}` : ""}′</b>
             <Crest team={e.side === "home" ? m.home : m.away} size={20} />
-            <span className="grow ellipsis"><b>{EVENT_LABEL[e.type] || e.type}</b> · {e.type === "formation" ? e.note : e.player_name || "—"}{e.related_player_name && <span className="muted"> ↔ {e.related_player_name}</span>}</span>
+            <span className="grow ellipsis"><b>{e.media ? `⭐ ${tx("Media o‘yinchi goli")}` : EVENT_LABEL[e.type] || e.type}</b> · {e.type === "formation" ? e.note : e.player_name || "—"}{e.related_player_name && <span className="muted"> ↔ {e.related_player_name}</span>}</span>
             {GOALS.includes(e.type) && (m.red_ball_minutes || m.media_goal_bonus || (e.value || 1) > 1) ? (
               <button className={`btn btn-sm ${(e.value || 1) > 1 ? "btn-danger" : "btn-ghost"}`} title={tx("Gol nechta hisoblanadi: bosib o‘zgartiring (1 → 2 → 3)")} onClick={() => toggleX2(e)}>×{e.value || 1}</button>
             ) : null}
@@ -463,6 +465,7 @@ function EventSheet({ action, side, team, clock, lineup, squad, shootout, onClos
       side, type: action.type, minute: Number(minute) || 0, extra_minute: Number(extra) || 0,
       player_id: first?.id ?? null, player_name: player,
       related_player_id: isSub ? second?.id ?? null : null, related_player_name: isSub ? second?.name || "" : "",
+      ...(action.media ? { media: true } : {}),
     }, `${action.label} · ${team}${player ? ` · ${player}` : ""}`);
   }
   return (

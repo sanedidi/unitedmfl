@@ -55,6 +55,7 @@ export type MatchEvent = {
   source?: string;
   payload?: { slots?: Record<string, number> } | null;
   value?: number; // 2: red ball or a media person's goal, 3: both
+  media?: boolean; // a media person's goal
 };
 
 export type SecretCard = "plus" | "freeze" | "penalty" | "blank";

@@ -380,6 +380,21 @@ func TestOperatorFlow(t *testing.T) {
 	if hs2 != 2 || val != 2 {
 		t.Fatalf("red ball goal: score %d value %d", hs2, val)
 	}
+	// «⭐ Media gol» in the power ball window: ×3, marked as a media goal
+	if !strings.Contains(kb, "Media gol ×3") {
+		t.Fatalf("media goal button: %s", kb)
+	}
+	cb(opTG, "E:"+mid2+":mg")
+	if a := answers(cb(opTG, "P:0")); !strings.Contains(a, "Media o‘yinchi goli") {
+		t.Fatalf("media goal toast: %s", a)
+	}
+	var mval int
+	var media bool
+	_ = conn.QueryRowContext(ctx, `SELECT home_score, value, media FROM matches m JOIN match_events e ON e.match_id=m.id
+		WHERE m.id=$1 AND e.media ORDER BY e.id DESC LIMIT 1`, m2).Scan(&hs2, &mval, &media)
+	if hs2 != 5 || mval != 3 || !media {
+		t.Fatalf("media goal: score %d value %d media %v", hs2, mval, media)
+	}
 	if txt, _ = lastText(t, cb(opTG, "G:"+mid2), "editMessageText"); !strings.Contains(txt, "Voqealar") {
 		t.Fatalf("log: %s", txt)
 	}

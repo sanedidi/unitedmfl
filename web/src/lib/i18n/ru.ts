@@ -660,4 +660,5 @@ export const ru: Record<string, string> = {
   "O‘yinchini muzlatish": "Заморозка игрока",
   "Penalti": "Пенальти",
   "Bo‘sh karta": "Пустая карта",
+  "MEDIA O‘YINCHI GOLI": "ГОЛ МЕДИА-ИГРОКА",
 };

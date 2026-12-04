@@ -115,27 +115,38 @@ func redBallValue(typ string, minute, extra, half, redMin int) int {
 	return 1
 }
 
-// eventValue picks the value of an event: the operator's choice or the rules
-// (red ball, media person).
-func (s *Server) eventValue(ctx context.Context, matchID int64, in *eventInput) (int, error) {
-	if in.Value != nil {
-		if in.Type != "goal" && in.Type != "penalty_goal" && in.Type != "own_goal" {
-			return 1, nil
-		}
-		return *in.Value, nil
-	}
+// eventValue picks the value of an event — the operator's choice or the rules
+// (red ball, media person) — and whether it is a media person's goal: the
+// «Media gol» button (in.Media), a player marked as a media person, or, when an
+// existing event is edited without saying, what it was before (eventID > 0).
+func (s *Server) eventValue(ctx context.Context, matchID, eventID int64, in *eventInput) (int, bool, error) {
 	var half, red int
-	var media bool
-	err := s.DB.QueryRowContext(ctx, `SELECT m.half_minutes, m.red_ball_minutes,
-		m.media_goal_bonus AND coalesce((SELECT p.is_media FROM players p WHERE p.id = $2), false)
-		FROM matches m WHERE m.id=$1`, matchID, in.PlayerID).Scan(&half, &red, &media)
+	var bonus, isMedia, was bool
+	err := s.DB.QueryRowContext(ctx, `SELECT m.half_minutes, m.red_ball_minutes, m.media_goal_bonus,
+		coalesce((SELECT p.is_media FROM players p WHERE p.id = $2), false),
+		coalesce((SELECT e.media FROM match_events e WHERE e.id = $3 AND e.match_id = m.id), false)
+		FROM matches m WHERE m.id=$1`, matchID, in.PlayerID, eventID).Scan(&half, &red, &bonus, &isMedia, &was)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, httpx.ErrNotFound
+		return 0, false, httpx.ErrNotFound
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return goalValue(in.Type, in.Minute, in.ExtraMinute, half, red, media), nil
+	media := isMedia
+	switch {
+	case in.Media != nil:
+		media = *in.Media
+	case was:
+		media = true
+	}
+	media = media && in.Type == "goal" // a media person's penalty or own goal is an ordinary one
+	if in.Value != nil {
+		if in.Type != "goal" && in.Type != "penalty_goal" && in.Type != "own_goal" {
+			return 1, media, nil
+		}
+		return *in.Value, media, nil
+	}
+	return goalValue(in.Type, in.Minute, in.ExtraMinute, half, red, bonus && media), media, nil
 }
 
 // ---------- clock: pause / resume ----------

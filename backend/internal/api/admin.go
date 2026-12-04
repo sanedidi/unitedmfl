@@ -121,7 +121,8 @@ type eventInput struct {
 	Payload           json.RawMessage `json:"payload"`
 	// Value overrides the red ball rule: 2 — the goal counts twice, 1 — once.
 	// Empty: decided by the minute (see goalValue).
-	Value *int `json:"value"`
+	Value *int  `json:"value"`
+	Media *bool `json:"media"` // a media person's goal (the «Media gol» button)
 }
 
 var eventTypes = []string{"goal", "own_goal", "penalty_goal", "penalty_missed", "yellow", "second_yellow", "red", "sub", "shootout_scored", "shootout_missed", "note", "formation"}
@@ -190,7 +191,7 @@ func (s *Server) addEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	in.PlayerName = s.resolvePlayerName(r.Context(), in.PlayerID, in.PlayerName)
 	in.RelatedPlayerName = s.resolvePlayerName(r.Context(), in.RelatedPlayerID, in.RelatedPlayerName)
-	value, err := s.eventValue(r.Context(), id, &in)
+	value, media, err := s.eventValue(r.Context(), id, 0, &in)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -201,12 +202,12 @@ func (s *Server) addEvent(w http.ResponseWriter, r *http.Request) {
 		payload = []byte(in.Payload)
 	}
 	err = s.DB.QueryRowContext(r.Context(), `INSERT INTO match_events(match_id, team_id, side, type, minute, extra_minute, player_id, player_name,
-			related_player_id, related_player_name, note, source, created_by, idempotency_key, payload, value)
-		SELECT m.id, CASE WHEN $2='home' THEN m.home_team_id ELSE m.away_team_id END, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15
+			related_player_id, related_player_name, note, source, created_by, idempotency_key, payload, value, media)
+		SELECT m.id, CASE WHEN $2='home' THEN m.home_team_id ELSE m.away_team_id END, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16
 		FROM matches m WHERE m.id=$1
 		ON CONFLICT (match_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET note = match_events.note
 		RETURNING id`, id, in.Side, in.Type, in.Minute, in.ExtraMinute, in.PlayerID, in.PlayerName, in.RelatedPlayerID, in.RelatedPlayerName,
-		in.Note, src, claimsFrom(r.Context()).UserID, idem, payload, value).Scan(&eventID)
+		in.Note, src, claimsFrom(r.Context()).UserID, idem, payload, value, media).Scan(&eventID)
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.Fail(w, r, httpx.ErrNotFound)
 		return
@@ -246,16 +247,16 @@ func (s *Server) patchEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	in.PlayerName = s.resolvePlayerName(r.Context(), in.PlayerID, in.PlayerName)
 	in.RelatedPlayerName = s.resolvePlayerName(r.Context(), in.RelatedPlayerID, in.RelatedPlayerName)
-	value, err := s.eventValue(r.Context(), id, &in)
+	value, media, err := s.eventValue(r.Context(), id, eid, &in)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	res, err := s.DB.ExecContext(r.Context(), `UPDATE match_events e SET side=$3, type=$4, minute=$5, extra_minute=$6, player_id=$7, player_name=$8,
-		related_player_id=$9, related_player_name=$10, note=$11, value=$12,
+		related_player_id=$9, related_player_name=$10, note=$11, value=$12, media=$13,
 		team_id=(SELECT CASE WHEN $3='home' THEN home_team_id ELSE away_team_id END FROM matches WHERE id=$1)
 		WHERE e.id=$2 AND e.match_id=$1`, id, eid, in.Side, in.Type, in.Minute, in.ExtraMinute, in.PlayerID, in.PlayerName,
-		in.RelatedPlayerID, in.RelatedPlayerName, in.Note, value)
+		in.RelatedPlayerID, in.RelatedPlayerName, in.Note, value, media)
 	if err != nil {
 		httpx.Fail(w, r, dbError(err))
 		return

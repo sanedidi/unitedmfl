@@ -280,6 +280,7 @@ function Events({ d }: { d: MatchDetail }) {
       <EventIcon key="i" e={e} />,
       <span key="p" className="tb-ev-p">{e.player_name || "—"}</span>,
       note ? <span key="n" className="tb-ev-n">{note}</span> : null,
+      e.media ? <span key="md" className="tb-ev-media">MEDIA</span> : null,
       (e.value || 1) > 1 ? <span key="x" className="tb-ev-x">×{e.value}</span> : null,
       <span key="m" className="tb-ev-m">{minuteOf(e)}</span>,
     ];
@@ -299,7 +300,7 @@ function Score({ m }: { m: Match }) {
 
 // ---------- live ----------
 
-type GoalShow = { id: number; side: "home" | "away"; player: string; minute: string; note: string; x: number };
+type GoalShow = { id: number; side: "home" | "away"; player: string; minute: string; note: string; x: number; media: boolean };
 
 function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boolean }) {
   const tx = useT();
@@ -322,7 +323,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
       setGoals((q) => [
         ...q,
         ...fresh.map((e) => ({
-          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x: e.value || 1,
+          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x: e.value || 1, media: !!e.media,
           note: e.type === "penalty_goal" ? "(P)" : e.type === "own_goal" ? "(AG)" : "",
         })),
       ]);
@@ -469,6 +470,7 @@ function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
         <div className="tb-goal-t">{tx("GOL!")}</div>
         {g.x > 1 && <div className="tb-goal-x2">×{g.x}</div>}
       </div>
+      {g.media && <div className="tb-goal-media">⭐ {tx("MEDIA O‘YINCHI GOLI")} <b>×{g.x}</b></div>}
       <div className="tb-goal-who">
         {g.player || team?.name || ""} <span>{g.minute}{g.note ? `  ${g.note}` : ""}</span>
       </div>

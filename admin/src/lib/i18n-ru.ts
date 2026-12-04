@@ -3291,4 +3291,6 @@ export const ru: Record<string, string> = {
   "Gol nechta hisoblanadi: bosib o‘zgartiring (1 → 2 → 3)": "Сколько стоит гол: нажмите, чтобы изменить (1 → 2 → 3)",
   "Media persona goli ×2": "Гол медиа-персоны ×2",
   "Media persona urgan gol 2 ta, power ball paytida 3 ta hisoblanadi": "Гол медиа-персоны = 2, во время power ball = 3",
+  "Media gol": "Медиа-гол",
+  "Media o‘yinchi goli": "Гол медиа-игрока",
 };

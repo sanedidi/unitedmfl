@@ -407,11 +407,18 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 	if p.out != nil { // substitution: player = coming on, related = going off
 		body["related_player_id"], body["related_player_name"] = p.out.ID, p.out.Name
 	}
+	if p.kind.code == mediaGoal {
+		body["media"] = true
+	}
 	if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/events", p.matchID), body, p.key, nil); err != nil {
 		return "", false, err
 	}
 	s.pending = nil
-	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(minute, extra), tr(ctx, eventLabel[p.kind.typ]), d.Match.teamName(ctx, p.side))
+	label := tr(ctx, eventLabel[p.kind.typ])
+	if p.kind.code == mediaGoal {
+		label = tr(ctx, "⭐ Media o‘yinchi goli")
+	}
+	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(minute, extra), label, d.Match.teamName(ctx, p.side))
 	if chosen != nil {
 		toast += " · " + chosen.Name
 	}

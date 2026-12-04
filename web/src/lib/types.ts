@@ -79,6 +79,7 @@ export type MatchEvent = {
   payload?: { slots?: Record<string, number> } | null;
   /** 2: a red ball goal, counts twice */
   value?: number;
+  media?: boolean; // a media person's goal
 };
 
 export type LineupRow = {

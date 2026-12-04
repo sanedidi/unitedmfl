@@ -149,6 +149,15 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 		} else if m.redBall(now()) {
 			list = redBallKinds
 		}
+		if !m.MediaGoalBonus { // the media rule is off for this match
+			var l []kind
+			for _, k := range list {
+				if k.code != mediaGoal {
+					l = append(l, k)
+				}
+			}
+			list = l
+		}
 		for i := 0; i < len(list); i += 2 {
 			row := []button{{Text: tr(ctx, list[i].label), Data: fmt.Sprintf("E:%d:%s", m.ID, list[i].code)}}
 			if i+1 < len(list) {
@@ -192,7 +201,12 @@ func pickerScreen(ctx context.Context, d *matchDetail, p *pending, now time.Time
 	if p.kind.typ == "own_goal" {
 		sb.WriteString(tr(ctx, "<i>Gol raqib jamoasi hisobiga yoziladi.</i>\n"))
 	}
-	if isGoal(p.kind.typ) && m.redBall(now) {
+	switch {
+	case p.kind.code == mediaGoal && m.redBall(now):
+		sb.WriteString(tr(ctx, "⭐ <b>Media o‘yinchi goli + power ball:</b> gol 3 gol bo‘lib yoziladi.\n"))
+	case p.kind.code == mediaGoal:
+		sb.WriteString(tr(ctx, "⭐ <b>Media o‘yinchi goli:</b> gol 2 gol bo‘lib yoziladi.\n"))
+	case isGoal(p.kind.typ) && m.redBall(now):
 		sb.WriteString(tr(ctx, "🔴 <b>Power ball:</b> gol 2 gol bo‘lib yoziladi.\n"))
 	}
 	sb.WriteString("\n" + prompt)
@@ -242,8 +256,11 @@ func logScreen(ctx context.Context, d *matchDetail) (string, *inlineKeyboard) {
 			who = m.teamName(ctx, e.Side)
 		}
 		x2 := ""
+		if e.Media {
+			x2 = "⭐ "
+		}
 		if e.Value > 1 {
-			x2 = fmt.Sprintf("×%d ", e.Value)
+			x2 += fmt.Sprintf("×%d ", e.Value)
 		}
 		label := fmt.Sprintf("🗑 %s %s %s%s", minuteLabel(e.Minute, e.ExtraMinute), eventIcon[e.Type], x2, surname(who))
 		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("D:%d:%d", m.ID, e.ID)}})

@@ -112,7 +112,7 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-mini-x { font: 700 40px/1 var(--disp); color: var(--n500); }
 
 /* GOL! */
-.tb-goal { background: var(--lime); color: var(--n950); align-items: center; justify-content: center; gap: 32px; animation: tb-in .35s ease-out; }
+.tb-goal { background: var(--lime); color: var(--n950); align-items: center; justify-content: center; gap: 24px; animation: tb-in .35s ease-out; }
 .tb-goal.x2 { background: var(--red); color: #fff; }
 .tb-goal-row { display: flex; align-items: center; gap: 40px; }
 .tb-goal-t { font: 800 400px/.9 var(--disp); letter-spacing: -.03em; animation: tb-shake .6s ease-out; }
@@ -193,5 +193,9 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-sponsor { flex: 1; height: 80px; display: flex; align-items: center; justify-content: center; min-width: 0; }
 .tb-sponsor img { max-width: 320px; max-height: 64px; object-fit: contain; }
 .tb-video ~ .tb-sponsors { display: none; } /* the card videos take the whole screen */
-.tb-demo { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; align-items: center; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 8px 14px; border-radius: 6px; background: rgba(11, 13, 16, .8); box-shadow: inset 0 0 0 1px var(--n700); font-size: 18px; font-weight: 700; letter-spacing: .04em; color: var(--amber); pointer-events: none; }
+.tb-demo { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); z-index: 5; display: flex; gap: 10px; align-items: baseline; padding: 6px 14px; border-radius: 6px; background: rgba(11, 13, 16, .8); box-shadow: inset 0 0 0 1px var(--n700); font-size: 16px; font-weight: 700; letter-spacing: .04em; color: var(--amber); pointer-events: none; }
 .tb-demo small { font-size: 13px; font-weight: 600; color: var(--n500); letter-spacing: 0; }
+.tb-goal-media { display: flex; align-items: center; gap: 18px; padding: 14px 32px; border-radius: 10px; background: var(--n950); color: var(--amber); font: 800 56px/1 var(--disp); letter-spacing: .04em; animation: tb-pop-in .5s ease-out .2s both; }
+.tb-goal-media b { color: var(--lime); }
+@keyframes tb-pop-in { from { opacity: 0; transform: scale(.7); } }
+.tb-ev-media { padding: 4px 8px; border-radius: 4px; background: var(--amber); color: var(--n950); font: 800 18px/1 var(--disp); letter-spacing: .06em; }

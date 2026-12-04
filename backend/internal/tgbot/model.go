@@ -42,6 +42,7 @@ type match struct {
 	HalfMinutes    int    `json:"half_minutes"`
 	CardMinute     int    `json:"card_minute"`
 	RedBallMinutes int    `json:"red_ball_minutes"`
+	MediaGoalBonus bool   `json:"media_goal_bonus"`
 	ClockPaused    bool   `json:"clock_paused"`
 	ScStage        string `json:"sc_stage"` // "", "pick", "show"
 	ScHalf         int    `json:"sc_half"`
@@ -128,6 +129,7 @@ type event struct {
 	RelatedPlayerName string `json:"related_player_name"`
 	Note              string `json:"note"`
 	Value             int    `json:"value"` // 2: red ball or media person, 3: both
+	Media             bool   `json:"media"` // a media person's goal
 }
 
 type lineupRow struct {
@@ -356,6 +358,7 @@ type kind struct {
 
 var kinds = []kind{
 	{"g", "goal", "⚽ Gol", "Kim gol urdi?"},
+	{"mg", "goal", "⭐ Media gol ×2", "Qaysi media o‘yinchi gol urdi?"},
 	{"y", "yellow", "🟨 Sariq", "Kimga sariq kartochka?"},
 	{"r", "red", "🟥 Qizil", "Kimga qizil kartochka?"},
 	{"s", "sub", "🔁 Almashtirish", "↓ Kim maydonni tark etadi?"},
@@ -368,6 +371,7 @@ var kinds = []kind{
 // redBallKinds: in the last minutes of a half every goal counts twice.
 var redBallKinds = []kind{
 	{"g", "goal", "⚽ Gol ×2", "Kim gol urdi?"},
+	{"mg", "goal", "⭐ Media gol ×3", "Qaysi media o‘yinchi gol urdi?"},
 	{"y", "yellow", "🟨 Sariq", "Kimga sariq kartochka?"},
 	{"r", "red", "🟥 Qizil", "Kimga qizil kartochka?"},
 	{"s", "sub", "🔁 Almashtirish", "↓ Kim maydonni tark etadi?"},
@@ -381,6 +385,9 @@ var shootoutKinds = []kind{
 	{"ss", "shootout_scored", "✅ Urdi", "Kim urdi?"},
 	{"sm", "shootout_missed", "❌ O‘tkazdi", "Kim o‘tkazib yubordi?"},
 }
+
+// mediaGoal: the «Media gol» button — a goal by a media person (×2, ×3 with the power ball).
+const mediaGoal = "mg"
 
 func kindByCode(code string) (kind, bool) {
 	for _, k := range append(append([]kind(nil), kinds...), shootoutKinds...) {
@@ -426,8 +433,11 @@ func eventLine(ctx context.Context, m *match, e event) string {
 		icon = "•"
 	}
 	x2 := ""
+	if e.Media {
+		x2 = " ⭐"
+	}
 	if e.Value > 1 {
-		x2 = fmt.Sprintf(" ×%d", e.Value)
+		x2 += fmt.Sprintf(" ×%d", e.Value)
 	}
 	return fmt.Sprintf("%s %s%s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, x2, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
 }

@@ -164,7 +164,7 @@ func (s *Server) matchDetailJSON(ctx context.Context, id int64, adminView bool) 
 	return s.queryJSON(ctx, `SELECT json_build_object(
 		'match', row_to_json(x),
 		'events', (SELECT coalesce(json_agg(e ORDER BY e.minute, e.extra_minute, e.id), '[]') FROM
-			(SELECT id, side, type, minute, extra_minute, player_id, player_name, related_player_id, related_player_name, note, source, payload, value
+			(SELECT id, side, type, minute, extra_minute, player_id, player_name, related_player_id, related_player_name, note, source, payload, value, media
 			 FROM match_events WHERE match_id = x.id) e),
 		'cards', (SELECT coalesce(json_agg(c ORDER BY c.half, c.side), '[]') FROM
 			(SELECT half, side, card, used FROM match_cards WHERE match_id = x.id) c),
