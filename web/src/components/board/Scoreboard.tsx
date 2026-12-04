@@ -273,7 +273,7 @@ const minuteOf = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_min
 function Events({ d }: { d: MatchDetail }) {
   const tx = useT();
   const list = d.events.filter((e) => SHOWN_EVENTS.includes(e.type));
-  const side = (s: "home" | "away") => list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-4);
+  const side = (s: "home" | "away") => list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-3);
   const row = (e: MatchEvent, s: "home" | "away") => {
     const note = e.type === "penalty_goal" ? tx("(P)") : e.type === "own_goal" ? tx("(AG)") : "";
     const parts = [
@@ -521,10 +521,43 @@ function MediaPenaltyResult({ d }: { d: MatchDetail }) {
 
 function Main({ m, center, homeChip, awayChip }: { m: Match; d: MatchDetail; center: React.ReactNode; homeChip?: React.ReactNode; awayChip?: React.ReactNode }) {
   return (
-    <div className="tb-main">
+    <Fit className="tb-main">
       <TeamCol team={m.home} chip={homeChip} />
       <div className="tb-center">{center}</div>
       <TeamCol team={m.away} chip={awayChip} />
+    </Fit>
+  );
+}
+
+/**
+ * The teams and the score take the height that is left (a banner, cards and
+ * events take theirs) and shrink as a whole when it is not enough — nothing
+ * slides under a banner or onto the events.
+ */
+function Fit({ className, children }: { className: string; children: React.ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const fit = () => {
+      const need = i.offsetHeight; // layout size, not affected by the transform
+      const have = o.clientHeight - 16;
+      setScale(need > have && need > 0 ? Math.max(0.5, have / need) : 1);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(o);
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={outer} className={className}>
+      <div ref={inner} className="tb-fit" style={{ transform: `translateY(-50%) scale(${scale})` }}>
+        {children}
+      </div>
     </div>
   );
 }
