@@ -30,6 +30,7 @@ export type Match = {
   half_minutes?: number;
   card_minute?: number;
   red_ball_minutes?: number;
+  media_goal_bonus?: boolean;
   clock_paused?: boolean;
   sc_stage?: "" | "pick" | "show";
   sc_half?: number;
@@ -53,7 +54,7 @@ export type MatchEvent = {
   note: string;
   source?: string;
   payload?: { slots?: Record<string, number> } | null;
-  value?: number; // 2 = a goal in the red-ball window
+  value?: number; // 2: red ball or a media person's goal, 3: both
 };
 
 export type SecretCard = "plus" | "freeze" | "penalty" | "blank";
@@ -80,7 +81,7 @@ export type MatchRow = {
   home_ht: number | null; away_ht: number | null; home_et: number | null; away_et: number | null; home_pen: number | null; away_pen: number | null;
   attendance: number | null; added_time_1h: number | null; added_time_2h: number | null; banner_url: string; video_url: string; notes: string;
   published: boolean; show_in_hero: boolean;
-  half_minutes?: number; card_minute?: number; red_ball_minutes?: number;
+  half_minutes?: number; card_minute?: number; red_ball_minutes?: number; media_goal_bonus?: boolean;
 };
 
 export type Group = { id: number; season_id: number | null; name: string; code: string; ord: number; confirmed: boolean; created_at?: string; updated_at?: string };

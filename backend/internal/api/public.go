@@ -26,7 +26,7 @@ const teamJSON = `CASE WHEN %[1]s.id IS NULL THEN NULL ELSE json_build_object('i
 var matchSelect = `SELECT m.id, m.season_id, m.round, m.kickoff_at, m.venue, m.ticket_url, m.status, m.period,
 	m.clock_started_at, m.clock_offset_sec, m.home_score, m.away_score, m.home_ht, m.away_ht, m.home_et, m.away_et,
 	m.home_pen, m.away_pen, m.attendance, m.banner_url, m.video_url, m.show_in_hero, m.published, m.photographer,
-	m.half_minutes, m.card_minute, m.red_ball_minutes, m.clock_paused, m.sc_stage, m.sc_half, m.sc_show_at, m.red_ball_ack_half,
+	m.half_minutes, m.card_minute, m.red_ball_minutes, m.media_goal_bonus, m.clock_paused, m.sc_stage, m.sc_half, m.sc_show_at, m.red_ball_ack_half,
 	CASE WHEN st.id IS NULL THEN NULL ELSE json_build_object('id', st.id, 'name', st.name, 'kind', st.kind) END AS stage,
 	` + fmt.Sprintf(teamJSON, "h") + ` AS home, ` + fmt.Sprintf(teamJSON, "a") + ` AS away
 	FROM matches m

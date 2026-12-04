@@ -3287,4 +3287,8 @@ export const ru: Record<string, string> = {
   "Kartalar videosi ekranda. Penalti yoki hakam ishorasidan keyin «Davom etish»ni bosing.": "Видео карт на экране. После пенальти или сигнала судьи нажмите «Продолжить».",
   "Taymer to‘xtatildi — kartalarni tanlang": "Таймер остановлен — выберите карты",
   "Secret card — hozir": "Secret card — сейчас",
+  "Gol {0} ta hisoblanadi": "Гол засчитан как {0}",
+  "Gol nechta hisoblanadi: bosib o‘zgartiring (1 → 2 → 3)": "Сколько стоит гол: нажмите, чтобы изменить (1 → 2 → 3)",
+  "Media persona goli ×2": "Гол медиа-персоны ×2",
+  "Media persona urgan gol 2 ta, qizil to‘p paytida 3 ta hisoblanadi": "Гол медиа-персоны = 2, во время красного мяча = 3",
 };

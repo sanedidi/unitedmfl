@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function TabloPage({ searchParams }: { searchParams: Promise<{ venue?: string; match?: string; sound?: string }> }) {
+export default async function TabloPage({ searchParams }: { searchParams: Promise<{ venue?: string; match?: string; sound?: string; demo?: string }> }) {
   const sp = await searchParams;
-  return <Scoreboard venue={sp.venue || ""} matchId={Number(sp.match) || 0} sound={sp.sound !== "0"} />;
+  return <Scoreboard venue={sp.venue || ""} matchId={Number(sp.match) || 0} sound={sp.sound !== "0"} demo={!!sp.demo && sp.demo !== "0"} />;
 }

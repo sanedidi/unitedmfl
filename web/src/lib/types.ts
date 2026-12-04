@@ -52,6 +52,7 @@ export type Match = {
   half_minutes?: number;
   card_minute?: number;
   red_ball_minutes?: number;
+  media_goal_bonus?: boolean;
   /** the clock is stopped inside a half (clock_offset_sec holds the time) */
   clock_paused?: boolean;
   /** Secret card break: "pick" — cards are being chosen, "show" — videos on the big screen */

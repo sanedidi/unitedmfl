@@ -127,7 +127,7 @@ type event struct {
 	RelatedPlayerID   *int64 `json:"related_player_id"`
 	RelatedPlayerName string `json:"related_player_name"`
 	Note              string `json:"note"`
-	Value             int    `json:"value"` // 2: a red ball goal
+	Value             int    `json:"value"` // 2: red ball or media person, 3: both
 }
 
 type lineupRow struct {
@@ -426,8 +426,8 @@ func eventLine(ctx context.Context, m *match, e event) string {
 		icon = "•"
 	}
 	x2 := ""
-	if e.Value == 2 {
-		x2 = " ×2"
+	if e.Value > 1 {
+		x2 = fmt.Sprintf(" ×%d", e.Value)
 	}
 	return fmt.Sprintf("%s %s%s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, x2, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
 }

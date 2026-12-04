@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { initials, teamColor } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { useDemo } from "./Demo";
 import type { Match, MatchDetail, MatchEvent, Partner, SecretCard, TeamRef } from "@/lib/types";
 import {
   boardMode, CARD_LABEL, CARD_POSTER, CARD_VIDEO, cardOf, clockSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
@@ -26,7 +27,36 @@ const FALLBACK_SPONSORS = [
   { id: -3, name: "Hamkor", logo_url: "/tablo/sponsor-partner-mark.png" },
 ];
 
-export function Scoreboard({ venue, matchId, sound }: { venue: string; matchId: number; sound: boolean }) {
+export function Scoreboard({ venue, matchId, sound, demo }: { venue: string; matchId: number; sound: boolean; demo?: boolean }) {
+  // everything here runs on the clock: drawn in the browser only (no SSR mismatch)
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  if (!ready) return <div className="tb-root" />;
+  return demo ? <DemoBoard sound={sound} /> : <LiveBoard venue={venue} matchId={matchId} sound={sound} />;
+}
+
+/** /tablo?demo=1: every screen on a made-up match (see Demo.tsx). */
+function DemoBoard({ sound }: { sound: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const f = useDemo(now);
+  let screen: React.ReactNode;
+  if (f.kind === "pre") screen = <PreScreen m={f.d.match} now={now} today={[]} />;
+  else if (f.kind === "ft") screen = <FullTimeScreen d={f.d} today={[]} now={now} />;
+  else screen = <LiveScreen d={f.d} now={now} sound={sound} />;
+  return (
+    <Stage>
+      {screen}
+      <Sponsors list={FALLBACK_SPONSORS} />
+      <div className="tb-demo">DEMO · {f.label}<small>→ keyingi · ← oldingi</small></div>
+    </Stage>
+  );
+}
+
+function LiveBoard({ venue, matchId, sound }: { venue: string; matchId: number; sound: boolean }) {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [detail, setDetail] = useState<MatchDetail | null>(null);
   const [sponsors, setSponsors] = useState<{ id: number; name: string; logo_url: string }[]>(FALLBACK_SPONSORS);
@@ -247,7 +277,7 @@ function Events({ d }: { d: MatchDetail }) {
       <EventIcon key="i" e={e} />,
       <span key="p" className="tb-ev-p">{e.player_name || "—"}</span>,
       note ? <span key="n" className="tb-ev-n">{note}</span> : null,
-      e.value === 2 ? <span key="x" className="tb-ev-x">×2</span> : null,
+      (e.value || 1) > 1 ? <span key="x" className="tb-ev-x">×{e.value}</span> : null,
       <span key="m" className="tb-ev-m">{minuteOf(e)}</span>,
     ];
     return <div key={e.id} className="tb-ev">{s === "home" ? parts : parts.reverse()}</div>;
@@ -266,7 +296,7 @@ function Score({ m }: { m: Match }) {
 
 // ---------- live ----------
 
-type GoalShow = { id: number; side: "home" | "away"; player: string; minute: string; note: string; x2: boolean };
+type GoalShow = { id: number; side: "home" | "away"; player: string; minute: string; note: string; x: number };
 
 function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boolean }) {
   const tx = useT();
@@ -289,7 +319,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
       setGoals((q) => [
         ...q,
         ...fresh.map((e) => ({
-          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x2: e.value === 2,
+          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x: e.value || 1,
           note: e.type === "penalty_goal" ? "(P)" : e.type === "own_goal" ? "(AG)" : "",
         })),
       ]);
@@ -430,11 +460,11 @@ function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
   const tx = useT();
   const team = g.side === "home" ? m.home : m.away;
   return (
-    <div className={`tb-screen tb-goal${g.x2 ? " x2" : ""}`}>
+    <div className={`tb-screen tb-goal${g.x > 1 ? " x2" : ""}`}>
       <TeamCrest team={team} size={180} />
       <div className="tb-goal-row">
         <div className="tb-goal-t">{tx("GOL!")}</div>
-        {g.x2 && <div className="tb-goal-x2">×2</div>}
+        {g.x > 1 && <div className="tb-goal-x2">×{g.x}</div>}
       </div>
       <div className="tb-goal-who">
         {g.player || team?.name || ""} <span>{g.minute}{g.note ? `  ${g.note}` : ""}</span>

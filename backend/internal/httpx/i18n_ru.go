@@ -598,4 +598,5 @@ var ruMessages = map[string]string{
 	"pause yoki resume":                                                          "pause или resume",
 	"plus, freeze, penalty yoki blank":                                           "plus, freeze, penalty или blank",
 	"1 yoki 2":                                                                   "1 или 2",
+	"1, 2 yoki 3":                                                                "1, 2 или 3",
 }

@@ -146,8 +146,8 @@ func (in *eventInput) validate() error {
 	if len(in.Payload) > 0 && (len(in.Payload) > 4096 || !json.Valid(in.Payload)) {
 		errs["payload"] = "JSON noto‘g‘ri"
 	}
-	if in.Value != nil && *in.Value != 1 && *in.Value != 2 {
-		errs["value"] = "1 yoki 2"
+	if in.Value != nil && (*in.Value < 1 || *in.Value > 3) {
+		errs["value"] = "1, 2 yoki 3"
 	}
 	if len(errs) > 0 {
 		return httpx.Validation(errs)
@@ -303,7 +303,7 @@ func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 // syncLiveScore recomputes the score from goal events while a match is live.
-// A red ball goal (value 2) counts twice.
+// A goal counts its value: 2 for the red ball or a media person, 3 for both.
 // Penalty shoot-out goals are tracked separately in home_pen/away_pen.
 func (s *Server) syncLiveScore(ctx context.Context, matchID int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE matches m SET

@@ -150,6 +150,7 @@ function MatchForm({ detail, mode, onSaved }: { detail?: MatchDetail; mode: "mai
     { name: "half_minutes", label: tx("Taym davomiyligi, daqiqa"), type: "number", hint: tx("Yangi mavsum: 20") },
     { name: "card_minute", label: tx("Secret card daqiqasi"), type: "number", hint: tx("Har taymning shu daqiqasida taymer to‘xtaydi; 0 — o‘chiq") },
     { name: "red_ball_minutes", label: tx("Qizil to‘p, oxirgi daqiqalar"), type: "number", hint: tx("Shu daqiqalarda har bir gol 2 gol; 0 — o‘chiq") },
+    { name: "media_goal_bonus", label: tx("Media persona goli ×2"), type: "bool", hint: tx("Media persona urgan gol 2 ta, qizil to‘p paytida 3 ta hisoblanadi") },
     { name: "banner_url", label: tx("Match banneri"), type: "image" },
     { name: "notes", label: tx("Ichki izoh"), type: "textarea" },
   ];
@@ -170,7 +171,7 @@ function MatchForm({ detail, mode, onSaved }: { detail?: MatchDetail; mode: "mai
   ];
   const fields = mode === "main" ? mainFields : resultFields;
   const initial = useMemo(() => (detail?.row ? ({ ...detail.row } as Record<string, unknown>) : null), [detail?.row]);
-  const defaults = { season_id: activeSeason(seasons)?.id ?? "", status: "scheduled", published: true, half_minutes: 20, card_minute: 7, red_ball_minutes: 3 };
+  const defaults = { season_id: activeSeason(seasons)?.id ?? "", status: "scheduled", published: true, half_minutes: 20, card_minute: 7, red_ball_minutes: 3, media_goal_bonus: true };
   const form = useForm(fields, initial, defaults);
   const [busy, setBusy] = useState(false);
   // refs arrive asynchronously: fill the season for new matches once known

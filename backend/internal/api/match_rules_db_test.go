@@ -34,8 +34,21 @@ func TestGoalValue(t *testing.T) {
 		{"goal", 44, 0, 45, 0, 1},         // old matches
 	}
 	for _, c := range cases {
-		if got := goalValue(c.typ, c.minute, c.extra, c.h, c.red); got != c.want {
+		if got := goalValue(c.typ, c.minute, c.extra, c.h, c.red, false); got != c.want {
 			t.Errorf("goalValue(%s, %d+%d, half %d, red %d) = %d, want %d", c.typ, c.minute, c.extra, c.h, c.red, got, c.want)
+		}
+	}
+	// a media person: a goal ×2, ×3 with the red ball; penalties and own goals as usual
+	media := []struct {
+		typ          string
+		minute, want int
+	}{
+		{"goal", 5, 2}, {"goal", 18, 3}, {"goal", 39, 3}, {"goal", 45, 2},
+		{"penalty_goal", 5, 1}, {"penalty_goal", 18, 2}, {"own_goal", 5, 1}, {"own_goal", 19, 2}, {"yellow", 5, 1},
+	}
+	for _, c := range media {
+		if got := goalValue(c.typ, c.minute, 0, 20, 3, true); got != c.want {
+			t.Errorf("media goalValue(%s, %d) = %d, want %d", c.typ, c.minute, got, c.want)
 		}
 	}
 }
@@ -218,6 +231,21 @@ func TestMatchRules(t *testing.T) {
 	}
 	if st := get(); st.Home != 1 {
 		t.Fatalf("×2 taken back: %+v", st)
+	}
+	// a media person's goal: ×3 in the red ball window, their penalty ×2
+	var media int64
+	must(conn.QueryRow(`INSERT INTO players (team_id, full_name, number, is_media) VALUES ($1, 'Media Person', 77, true) RETURNING id`, home).Scan(&media))
+	if c, out = call("POST", "/events", map[string]any{"side": "home", "type": "goal", "minute": 19, "player_id": media}); c != 201 {
+		t.Fatalf("media goal: %d %v", c, out)
+	}
+	if st := get(); st.Home != 4 {
+		t.Fatalf("media goal in the red ball window: %+v", st)
+	}
+	if c, out = call("POST", "/events", map[string]any{"side": "home", "type": "penalty_goal", "minute": 19, "player_id": media}); c != 201 {
+		t.Fatalf("media penalty: %d %v", c, out)
+	}
+	if st := get(); st.Home != 6 {
+		t.Fatalf("media penalty in the red ball window: %+v", st)
 	}
 	// pause and resume by hand
 	if c, _ := call("POST", "/clock", map[string]string{"action": "pause"}); c != 200 {

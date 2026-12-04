@@ -79,11 +79,26 @@ func halfOfPeriod(period string) int {
 	return 2
 }
 
-// goalValue is the red ball rule: a goal in the last redMin minutes of a half
-// counts twice. minute is the clock minute (1-based, cumulative: the second
-// half of 20-minute halves runs 21…40); added time belongs to the end of its half.
-func goalValue(typ string, minute, extra, half, redMin int) int {
-	if redMin <= 0 || half <= 0 || (typ != "goal" && typ != "penalty_goal" && typ != "own_goal") {
+// goalValue is how many goals an event counts for:
+//   - red ball: a goal in the last redMin minutes of a half counts twice;
+//   - media person: a goal (not a penalty, not an own goal) by a media person
+//     counts twice, three times in the red ball window.
+//
+// minute is the clock minute (1-based, cumulative: the second half of
+// 20-minute halves runs 21…40); added time belongs to the end of its half.
+func goalValue(typ string, minute, extra, half, redMin int, media bool) int {
+	if typ != "goal" && typ != "penalty_goal" && typ != "own_goal" {
+		return 1
+	}
+	bonus := 0
+	if media && typ == "goal" {
+		bonus = 1
+	}
+	return redBallValue(typ, minute, extra, half, redMin) + bonus
+}
+
+func redBallValue(typ string, minute, extra, half, redMin int) int {
+	if redMin <= 0 || half <= 0 {
 		return 1
 	}
 	h := 1
@@ -100,7 +115,8 @@ func goalValue(typ string, minute, extra, half, redMin int) int {
 	return 1
 }
 
-// eventValue picks the value of an event: the operator's choice or the red ball rule.
+// eventValue picks the value of an event: the operator's choice or the rules
+// (red ball, media person).
 func (s *Server) eventValue(ctx context.Context, matchID int64, in *eventInput) (int, error) {
 	if in.Value != nil {
 		if in.Type != "goal" && in.Type != "penalty_goal" && in.Type != "own_goal" {
@@ -109,14 +125,17 @@ func (s *Server) eventValue(ctx context.Context, matchID int64, in *eventInput) 
 		return *in.Value, nil
 	}
 	var half, red int
-	err := s.DB.QueryRowContext(ctx, `SELECT half_minutes, red_ball_minutes FROM matches WHERE id=$1`, matchID).Scan(&half, &red)
+	var media bool
+	err := s.DB.QueryRowContext(ctx, `SELECT m.half_minutes, m.red_ball_minutes,
+		m.media_goal_bonus AND coalesce((SELECT p.is_media FROM players p WHERE p.id = $2), false)
+		FROM matches m WHERE m.id=$1`, matchID, in.PlayerID).Scan(&half, &red, &media)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, httpx.ErrNotFound
 	}
 	if err != nil {
 		return 0, err
 	}
-	return goalValue(in.Type, in.Minute, in.ExtraMinute, half, red), nil
+	return goalValue(in.Type, in.Minute, in.ExtraMinute, half, red, media), nil
 }
 
 // ---------- clock: pause / resume ----------

@@ -221,14 +221,14 @@ export function LiveConsolePage() {
   }
 
   async function toggleX2(e: MatchEvent) {
-    const value = e.value === 2 ? 1 : 2;
+    const value = ((e.value || 1) % 3) + 1; // 1 → 2 → 3 → 1
     try {
       await api.patch(`/admin/matches/${m.id}/events/${e.id}`, {
         side: e.side, type: e.type, minute: e.minute, extra_minute: e.extra_minute, player_id: e.player_id, player_name: e.player_name,
         related_player_id: e.related_player_id, related_player_name: e.related_player_name, note: e.note, payload: e.payload ?? null, value,
       });
       load();
-      toast(value === 2 ? tx("Gol 2 ta hisoblanadi") : tx("Gol 1 ta hisoblanadi"));
+      toast(tx("Gol {0} ta hisoblanadi", value));
     } catch (err) {
       toast(err instanceof Error ? err.message : tx("Xato"), "error");
     }
@@ -330,8 +330,8 @@ export function LiveConsolePage() {
             <b className="tnum" style={{ width: 52 }}>{e.minute}{e.extra_minute ? `+${e.extra_minute}` : ""}′</b>
             <Crest team={e.side === "home" ? m.home : m.away} size={20} />
             <span className="grow ellipsis"><b>{EVENT_LABEL[e.type] || e.type}</b> · {e.type === "formation" ? e.note : e.player_name || "—"}{e.related_player_name && <span className="muted"> ↔ {e.related_player_name}</span>}</span>
-            {GOALS.includes(e.type) && (m.red_ball_minutes || e.value === 2) ? (
-              <button className={`btn btn-sm ${e.value === 2 ? "btn-danger" : "btn-ghost"}`} title={tx("Qizil to‘p: gol 2 ta hisoblanadi")} onClick={() => toggleX2(e)}>×2</button>
+            {GOALS.includes(e.type) && (m.red_ball_minutes || m.media_goal_bonus || (e.value || 1) > 1) ? (
+              <button className={`btn btn-sm ${(e.value || 1) > 1 ? "btn-danger" : "btn-ghost"}`} title={tx("Gol nechta hisoblanadi: bosib o‘zgartiring (1 → 2 → 3)")} onClick={() => toggleX2(e)}>×{e.value || 1}</button>
             ) : null}
             <button className="btn btn-ghost btn-sm btn-icon" aria-label={tx("Bekor qilish")} onClick={() => undo(e.id, `${EVENT_LABEL[e.type]} · ${e.player_name}`)}><I.x size={16} /></button>
           </div>
