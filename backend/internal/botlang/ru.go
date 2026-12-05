@@ -125,7 +125,12 @@ var ru = map[string]string{
 	"✅ Urdi":                               "✅ Забил",
 	"Kim urdi?":                            "Кто забил?",
 	"❌ O‘tkazdi":                           "❌ Не забил",
-	"Kim o‘tkazib yubordi?":                "Кто не забил?",
+	"\n🥅 <b>Bullitality</b>\n":             "\n🥅 <b>Bullitality</b>\n",
+	"🏆 <b>%s</b> yutdi — o‘yin uning foydasiga 1:0 dan boshlanadi": "🏆 <b>%s</b> победил — матч начнётся 1:0 в его пользу",
+	"🤝 Durang — o‘yin 0:0 dan boshlanadi":                          "🤝 Ничья — матч начнётся 0:0",
+	"🥅 Bullitality boshlash":                                       "🥅 Начать Bullitality",
+	"🥅 Bullitality boshlandi":                                      "🥅 Bullitality началось",
+	"Kim o‘tkazib yubordi?":                                        "Кто не забил?",
 
 	// ---------- Media reja ----------
 	"Assalomu alaykum! Bu <b>United MFL Media</b> boti — jamoa menejerlari va media moderatorlari uchun.\n\nKirish uchun pastdagi tugma orqali telefon raqamingizni yuboring.": "Здравствуйте! Это бот <b>United MFL Media</b> — для менеджеров команд и медиамодераторов.\n\nЧтобы войти, отправьте номер телефона кнопкой ниже.",

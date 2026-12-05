@@ -3303,4 +3303,9 @@ export const ru: Record<string, string> = {
   "Media penaltini boshlash": "Начать медиа-пенальти",
   "Oxirgi zarba bekor qilindi": "Последний удар отменён",
   "Oxirgisini bekor qilish": "Отменить последний",
+  "Har bir jamoa 1 tadan uradi; faqat bitta jamoa ursa, o‘yin uning foydasiga 1:0 dan boshlanadi, aks holda 0:0.": "Каждая команда бьёт по 1; если забьёт только одна — матч начнётся 1:0 в её пользу, иначе 0:0.",
+  "🏆 {0} yutdi — o‘yin uning foydasiga 1:0 dan boshlanadi": "🏆 {0} победил — матч начнётся 1:0 в его пользу",
+  "🤝 Durang — o‘yin 0:0 dan boshlanadi": "🤝 Ничья — матч начнётся 0:0",
+  "Bullitality boshlandi": "Bullitality началось",
+  "Bullitality boshlash": "Начать Bullitality",
 };

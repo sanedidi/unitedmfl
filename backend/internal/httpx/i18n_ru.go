@@ -603,5 +603,8 @@ var ruMessages = map[string]string{
 	"Media penalti boshlanmagan yoki tugagan":                                    "Медиа-пенальти не начато или уже закончено",
 	"Bu jamoa 3 ta zarbani urib bo‘ldi":                                          "Эта команда уже пробила 3 удара",
 	"Bekor qiladigan zarba yo‘q":                                                 "Нет удара для отмены",
+	"Bullitality faqat o‘yin boshlanishidan oldin o‘tkaziladi":                   "Bullitality проводится только до начала матча",
+	"Seriya boshlanmagan yoki tugagan":                                           "Серия не начата или уже закончена",
+	"Bu jamoa zarbalarini urib bo‘ldi":                                           "Эта команда уже пробила свои удары",
 	"true yoki false":                                                            "true или false",
 }

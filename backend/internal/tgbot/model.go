@@ -44,6 +44,8 @@ type match struct {
 	RedBallMinutes int    `json:"red_ball_minutes"`
 	MediaGoalBonus bool   `json:"media_goal_bonus"`
 	MpStage        string `json:"mp_stage"`  // media penalty: "", "on", "done"
+	BpStage        string `json:"bp_stage"`  // Bullitality before the 1st half
+	BpWinner       string `json:"bp_winner"` // "home", "away", "draw"
 	MpWinner       string `json:"mp_winner"` // "home", "away", "draw"
 	ClockPaused    bool   `json:"clock_paused"`
 	ScStage        string `json:"sc_stage"` // "", "pick", "show"
@@ -149,6 +151,8 @@ type matchDetail struct {
 	Cards   []card      `json:"cards"`
 	// the media penalty series at half time, in order
 	MediaPenalties []mpKick `json:"media_penalties"`
+	// Bullitality before the 1st half: one kick each
+	BulletPenalties []mpKick `json:"bullet_penalties"`
 }
 
 type mpKick struct {
@@ -156,24 +160,47 @@ type mpKick struct {
 	Scored bool   `json:"scored"`
 }
 
-// mpTally: kicks taken and goals of a side in the media penalty series.
-func (d *matchDetail) mpTally(side string) (kicks, goals int, marks string) {
-	for _, k := range d.MediaPenalties {
-		if k.Side != side {
+// kickSeries is one of the kick series of a match: the media penalty at half
+// time (callback Q, 3 kicks) or Bullitality before the 1st half (W, 1 kick).
+type kickSeries struct {
+	code   string // callback prefix
+	api    string // /api/v1/admin/matches/{id}/<api>/…
+	kicks  int
+	stage  string
+	winner string
+	list   []mpKick
+}
+
+func (d *matchDetail) series(code string) kickSeries {
+	if code == "W" {
+		return kickSeries{"W", "bullitality", 1, d.Match.BpStage, d.Match.BpWinner, d.BulletPenalties}
+	}
+	return kickSeries{"Q", "media-penalty", 3, d.Match.MpStage, d.Match.MpWinner, d.MediaPenalties}
+}
+
+// tally: kicks taken and goals of a side in the series.
+func (k kickSeries) tally(side string) (kicks, goals int, marks string) {
+	for _, kick := range k.list {
+		if kick.Side != side {
 			continue
 		}
 		kicks++
-		if k.Scored {
+		if kick.Scored {
 			goals++
 			marks += "✅"
 		} else {
 			marks += "❌"
 		}
 	}
-	for i := kicks; i < 3; i++ {
+	for i := kicks; i < k.kicks; i++ {
 		marks += "⬜"
 	}
 	return
+}
+
+// mpTally: the media penalty series.
+func (d *matchDetail) mpTally(side string) (kicks, goals int, marks string) {
+	return d.series("Q").tally(side)
 }
 
 type squadPlayer struct {

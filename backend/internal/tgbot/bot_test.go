@@ -322,6 +322,19 @@ func TestOperatorFlow(t *testing.T) {
 	}
 	mid2 := itoa(int(m2))
 	lastMsg = 60
+	// Bullitality before the 1st half: one kick each
+	if _, kb := lastText(t, cb(opTG, "M:"+mid2), "editMessageText"); !strings.Contains(kb, "W:"+mid2+":s") {
+		t.Fatalf("bullitality button before the match: %s", kb)
+	}
+	cb(opTG, "W:"+mid2+":s")
+	cb(opTG, "W:"+mid2+":h1")
+	if a := answers(cb(opTG, "W:"+mid2+":a0")); !strings.Contains(a, "1:0") {
+		t.Fatalf("bullitality home win: %s", a)
+	}
+	cb(opTG, "W:"+mid2+":u")
+	if a := answers(cb(opTG, "W:"+mid2+":a1")); !strings.Contains(a, "0:0") {
+		t.Fatalf("bullitality draw: %s", a)
+	}
 	cb(opTG, "M:"+mid2) // the chat now watches this match
 	cb(opTG, "R:"+mid2+":1H")
 	// 7:00: the clock stopped (as RunMatchRules does) and the bot sends the card picker

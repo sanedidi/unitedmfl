@@ -224,3 +224,5 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-mp-rs { font: 700 56px/1 var(--disp); color: var(--n400); }
 .tb-mp-result .tb-mini { color: #fff; background: var(--n950); }
 .tb-mp-note { margin-top: 12px; padding: 10px 20px; border-radius: 6px; background: var(--n800); font-size: 28px; font-weight: 700; color: var(--lime); }
+.tb-ev.rev { flex-direction: row-reverse; }
+.tb-mp-rs.dark { color: rgba(11, 13, 16, .7); }

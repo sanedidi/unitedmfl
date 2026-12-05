@@ -669,4 +669,11 @@ export const ru: Record<string, string> = {
   "{0} YUTDI!": "{0} ПОБЕДИЛ!",
   "DURANG": "НИЧЬЯ",
   "Hech kimga gol qo‘shilmaydi": "Гол никому не добавляется",
+  "Bullitality: {0} — o‘yin 1:0 dan boshlanadi": "Bullitality: {0} — матч начнётся 1:0",
+  "Bullitality: durang — o‘yin 0:0 dan boshlanadi": "Bullitality: ничья — матч начнётся 0:0",
+  "Har bir jamoa 1 tadan uradi · faqat bitta jamoa ursa, o‘yin uning foydasiga 1:0 dan boshlanadi": "Каждая команда бьёт по 1 · если забьёт только одна, матч начнётся 1:0 в её пользу",
+  "O‘yin boshlanishi {0}": "Начало матча {0}",
+  "O‘yin shu hisob bilan boshlanadi": "Матч начнётся с этого счёта",
+  "O‘yin 0:0 dan boshlanadi": "Матч начнётся 0:0",
+  "Media penalti": "Медиа-пенальти",
 };

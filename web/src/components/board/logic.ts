@@ -95,7 +95,8 @@ export type BoardMode =
  * its kickoff (until the next match comes close); else the schedule of the day.
  */
 export function boardMode(list: Match[], now: number): BoardMode {
-  const live = list.find((m) => m.status === "live" || m.status === "halftime");
+  // a running Bullitality (before the kick-off) is shown like a live match
+  const live = list.find((m) => m.status === "live" || m.status === "halftime" || m.bp_stage === "on");
   if (live) return { kind: "live", id: live.id };
   const at = (m: Match) => (m.kickoff_at ? new Date(m.kickoff_at).getTime() : Infinity);
   const next = list.filter((m) => m.status === "scheduled" && at(m) > now - 2 * 3600e3).sort((a, b) => at(a) - at(b))[0];

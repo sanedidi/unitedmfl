@@ -105,7 +105,7 @@ function LiveBoard({ venue, matchId, sound }: { venue: string; matchId: number; 
   const mode: BoardMode = useMemo(() => {
     if (matchId) {
       const m = board?.matches.find((x) => x.id === matchId) || detail?.match;
-      if (m && (m.status === "live" || m.status === "halftime")) return { kind: "live", id: matchId };
+      if (m && (m.status === "live" || m.status === "halftime" || m.bp_stage === "on")) return { kind: "live", id: matchId };
       if (m && m.status === "finished") return { kind: "ft", id: matchId };
       return { kind: "pre", id: matchId };
     }
@@ -140,7 +140,7 @@ function LiveBoard({ venue, matchId, sound }: { venue: string; matchId: number; 
   const today = board?.matches || [];
 
   let screen: React.ReactNode;
-  if (d && mode.kind === "live") screen = <LiveScreen d={d} now={serverNow} sound={sound} />;
+  if (d && (mode.kind === "live" || seriesNow(d, serverNow))) screen = <LiveScreen d={d} now={serverNow} sound={sound} />;
   else if (d && mode.kind === "pre") screen = <PreScreen m={d.match} now={serverNow} today={today} />;
   else if (d && mode.kind === "ft") screen = <FullTimeScreen d={d} today={today} now={serverNow} />;
   else if (today.length) screen = <DayScreen today={today} now={serverNow} />;
@@ -273,6 +273,15 @@ const minuteOf = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_min
 function Events({ d }: { d: MatchDetail }) {
   const tx = useT();
   const list = d.events.filter((e) => SHOWN_EVENTS.includes(e.type));
+  // the Bullitality and media penalty points come as goals with no minute
+  const bonus = (s: "home" | "away") =>
+    [d.match.bp_winner === s ? "Bullitality" : "", d.match.mp_winner === s ? tx("Media penalti") : ""].filter(Boolean).map((label, i) => (
+      <div key={`b${i}`} className={`tb-ev${s === "away" ? " rev" : ""}`}>
+        <span className="tb-ball" />
+        <span className="tb-ev-p">{label}</span>
+        <span className="tb-ev-x">+1</span>
+      </div>
+    ));
   const side = (s: "home" | "away") => list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-3);
   const row = (e: MatchEvent, s: "home" | "away") => {
     const note = e.type === "penalty_goal" ? tx("(P)") : e.type === "own_goal" ? tx("(AG)") : "";
@@ -288,8 +297,8 @@ function Events({ d }: { d: MatchDetail }) {
   };
   return (
     <div className="tb-events">
-      <div className="tb-events-col">{side("home").map((e) => row(e, "home"))}</div>
-      <div className="tb-events-col right">{side("away").map((e) => row(e, "away"))}</div>
+      <div className="tb-events-col">{bonus("home")}{side("home").map((e) => row(e, "home"))}</div>
+      <div className="tb-events-col right">{bonus("away")}{side("away").map((e) => row(e, "away"))}</div>
     </div>
   );
 }
@@ -339,9 +348,9 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
 
   if (goal) return <GoalScreen m={m} g={goal} />;
 
-  if (m.period === "HT" && m.mp_stage === "on") return <MediaPenaltyScreen d={d} />;
-  if (m.period === "HT" && m.mp_stage === "done" && m.mp_done_at && now - new Date(m.mp_done_at).getTime() < MP_RESULT * 1000)
-    return <MediaPenaltyResult d={d} />;
+  const series = seriesNow(d, now);
+  if (series) return series.result ? <SeriesResult d={d} kind={series.kind} /> : <SeriesScreen d={d} kind={series.kind} />;
+  if (m.status === "scheduled") return <PreScreen m={m} now={now} today={[]} />;
 
   if (m.period === "HT") {
     return (
@@ -433,13 +442,35 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
   );
 }
 
-// ---------- media penalty (half time) ----------
+// ---------- kick series: Bullitality (before the 1st half), media penalty (half time) ----------
 
-/** the result screen stays this long after the series ends */
+/** the result screen stays this long after a series ends */
 const MP_RESULT = 15;
 
-function mpTally(d: MatchDetail, side: "home" | "away") {
-  const kicks = (d.media_penalties || []).filter((k) => k.side === side);
+type SeriesKind = "bullet" | "media";
+
+function seriesOf(d: MatchDetail, kind: SeriesKind) {
+  const m = d.match;
+  return kind === "bullet"
+    ? { kicks: 1, list: d.bullet_penalties || [], stage: m.bp_stage || "", winner: m.bp_winner || "", doneAt: m.bp_done_at }
+    : { kicks: 3, list: d.media_penalties || [], stage: m.mp_stage || "", winner: m.mp_winner || "", doneAt: m.mp_done_at };
+}
+
+/** the series the screen shows now: running, or ended less than MP_RESULT seconds ago */
+function seriesNow(d: MatchDetail, now: number): { kind: SeriesKind; result: boolean } | null {
+  const m = d.match;
+  for (const kind of ["bullet", "media"] as SeriesKind[]) {
+    const ok = kind === "bullet" ? m.status === "scheduled" : m.period === "HT";
+    const s = seriesOf(d, kind);
+    if (!ok) continue;
+    if (s.stage === "on") return { kind, result: false };
+    if (s.stage === "done" && s.doneAt && now - new Date(s.doneAt).getTime() < MP_RESULT * 1000) return { kind, result: true };
+  }
+  return null;
+}
+
+function seriesTally(d: MatchDetail, kind: SeriesKind, side: "home" | "away") {
+  const kicks = seriesOf(d, kind).list.filter((k) => k.side === side);
   return { kicks, goals: kicks.filter((k) => k.scored).length };
 }
 
@@ -451,19 +482,29 @@ function mpNote(m: Match, tx: ReturnType<typeof useT>) {
   return tx("Media penalti: durang");
 }
 
-function MediaPenaltyScreen({ d }: { d: MatchDetail }) {
+function bpNote(m: Match, tx: ReturnType<typeof useT>) {
+  if (m.bp_winner === "home" || m.bp_winner === "away") {
+    const t = m.bp_winner === "home" ? m.home : m.away;
+    return tx("Bullitality: {0} — o‘yin 1:0 dan boshlanadi", t?.name || "");
+  }
+  return tx("Bullitality: durang — o‘yin 0:0 dan boshlanadi");
+}
+
+function SeriesScreen({ d, kind }: { d: MatchDetail; kind: SeriesKind }) {
   const tx = useT();
   const m = d.match;
-  const h = mpTally(d, "home");
-  const a = mpTally(d, "away");
-  const col = (side: "home" | "away", t: ReturnType<typeof mpTally>) => {
+  const n = seriesOf(d, kind).kicks;
+  const h = seriesTally(d, kind, "home");
+  const a = seriesTally(d, kind, "away");
+  const title = kind === "bullet" ? "BULLITALITY" : tx("MEDIA PENALTI");
+  const col = (side: "home" | "away", t: ReturnType<typeof seriesTally>) => {
     const team = side === "home" ? m.home : m.away;
     return (
       <div className="tb-mp-col">
         <TeamCrest team={team} size={200} />
         <div className="tb-mp-team">{team?.name || ""}</div>
         <div className="tb-mp-kicks">
-          {[0, 1, 2].map((i) => {
+          {Array.from({ length: n }, (_, i) => {
             const k = t.kicks[i];
             return (
               <span key={k ? k.id : `e${i}`} className={`tb-mp-kick${k ? (k.scored ? " in" : " out") : ""}`}>
@@ -477,44 +518,55 @@ function MediaPenaltyScreen({ d }: { d: MatchDetail }) {
   };
   return (
     <div className="tb-screen">
-      <TopBar m={m} badge={tx("MEDIA PENALTI")} badgeKind="live" />
+      <TopBar m={m} badge={title} badgeKind="live" />
       <div className="tb-mp-head">
-        <div className="tb-mp-title">{tx("MEDIA PENALTI")}</div>
-        <div className="tb-mp-sub">{tx("Har bir jamoa 3 tadan uradi · g‘olib asosiy hisobga +1 gol oladi")}</div>
+        <div className="tb-mp-title">{title}</div>
+        <div className="tb-mp-sub">
+          {kind === "bullet"
+            ? tx("Har bir jamoa 1 tadan uradi · faqat bitta jamoa ursa, o‘yin uning foydasiga 1:0 dan boshlanadi")
+            : tx("Har bir jamoa 3 tadan uradi · g‘olib asosiy hisobga +1 gol oladi")}
+        </div>
       </div>
       <div className="tb-mp-main">
         {col("home", h)}
         <div className="tb-mp-score">{h.goals} : {a.goals}</div>
         {col("away", a)}
       </div>
-      <div className="tb-mp-foot">{tx("Asosiy hisob")} <b>{m.home_score ?? 0} : {m.away_score ?? 0}</b></div>
+      {kind === "media" ? (
+        <div className="tb-mp-foot">{tx("Asosiy hisob")} <b>{m.home_score ?? 0} : {m.away_score ?? 0}</b></div>
+      ) : (
+        <div className="tb-mp-foot">{m.kickoff_at ? tx("O‘yin boshlanishi {0}", fmtHM(m.kickoff_at)) : ""}</div>
+      )}
     </div>
   );
 }
 
-function MediaPenaltyResult({ d }: { d: MatchDetail }) {
+function SeriesResult({ d, kind }: { d: MatchDetail; kind: SeriesKind }) {
   const tx = useT();
   const m = d.match;
-  const h = mpTally(d, "home");
-  const a = mpTally(d, "away");
-  const win = m.mp_winner === "home" || m.mp_winner === "away";
-  const team = m.mp_winner === "home" ? m.home : m.mp_winner === "away" ? m.away : null;
+  const s = seriesOf(d, kind);
+  const h = seriesTally(d, kind, "home");
+  const a = seriesTally(d, kind, "away");
+  const win = s.winner === "home" || s.winner === "away";
+  const team = s.winner === "home" ? m.home : s.winner === "away" ? m.away : null;
+  const title = kind === "bullet" ? "BULLITALITY" : tx("MEDIA PENALTI");
   return (
     <div className={`tb-screen tb-mp-result${win ? "" : " draw"}`}>
-      <div className="tb-mp-rk">{tx("MEDIA PENALTI")}  ·  {h.goals} : {a.goals}</div>
+      <div className="tb-mp-rk">{title}  ·  {h.goals} : {a.goals}</div>
       {win ? (
         <>
           <TeamCrest team={team} size={200} />
           <div className="tb-mp-rt">{tx("{0} YUTDI!", (team?.name || "").toUpperCase())}</div>
-          <div className="tb-mp-plus">+1 GOL</div>
+          <div className="tb-mp-plus">{kind === "bullet" ? (s.winner === "home" ? "1 : 0" : "0 : 1") : "+1 GOL"}</div>
+          {kind === "bullet" && <div className="tb-mp-rs dark">{tx("O‘yin shu hisob bilan boshlanadi")}</div>}
         </>
       ) : (
         <>
           <div className="tb-mp-rt">{tx("DURANG")}</div>
-          <div className="tb-mp-rs">{tx("Hech kimga gol qo‘shilmaydi")}</div>
+          <div className="tb-mp-rs">{kind === "bullet" ? tx("O‘yin 0:0 dan boshlanadi") : tx("Hech kimga gol qo‘shilmaydi")}</div>
         </>
       )}
-      <MiniScore m={m} />
+      {kind === "media" && <MiniScore m={m} />}
     </div>
   );
 }
@@ -733,6 +785,7 @@ function PreScreen({ m, now, today }: { m: Match; now: number; today: Match[] })
             <div className="tb-pre-k">{left > 0 ? tx("BOSHLANISHIGA") : tx("HADEMAY BOSHLANADI")}</div>
             <div className="tb-pre-n">{left > 0 ? (left >= 3600 ? `${Math.floor(left / 3600)}:${mmss(left % 3600)}` : mmss(left)) : "00:00"}</div>
             <div className="tb-pre-v">{[m.venue, m.kickoff_at && fmtHM(m.kickoff_at)].filter(Boolean).join("  ·  ")}</div>
+            {m.bp_stage === "done" && <div className="tb-mp-note">{bpNote(m, tx)}</div>}
           </>
         }
       />

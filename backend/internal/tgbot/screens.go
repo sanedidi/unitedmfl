@@ -80,30 +80,81 @@ func newestFirst(evs []event) []event {
 }
 
 // cardsLine lists the Secret cards of the match: «🃏 1-taym: A1 — +1 O‘yinchi · …».
-// mpLine: the media penalty series — kicks of each team and the result.
-func mpLine(ctx context.Context, d *matchDetail) string {
+// seriesLine: a kick series — kicks of each team and the result.
+func seriesLine(ctx context.Context, d *matchDetail, code string) string {
 	m := &d.Match
-	if m.MpStage == "" {
+	k := d.series(code)
+	if k.stage == "" {
 		return ""
 	}
-	_, hg, hm := d.mpTally("home")
-	_, ag, am := d.mpTally("away")
+	_, hg, hm := k.tally("home")
+	_, ag, am := k.tally("away")
 	var sb strings.Builder
-	sb.WriteString(tr(ctx, "\n🎯 <b>Media penalti</b>\n"))
+	if code == "W" {
+		sb.WriteString(tr(ctx, "\n🥅 <b>Bullitality</b>\n"))
+	} else {
+		sb.WriteString(tr(ctx, "\n🎯 <b>Media penalti</b>\n"))
+	}
 	sb.WriteString(fmt.Sprintf("%s %s <b>%d</b>\n", hm, esc(m.teamName(ctx, "home")), hg))
 	sb.WriteString(fmt.Sprintf("%s %s <b>%d</b>\n", am, esc(m.teamName(ctx, "away")), ag))
-	if m.MpStage == "done" {
-		sb.WriteString(mpResult(ctx, m) + "\n")
+	if k.stage == "done" {
+		sb.WriteString(seriesResult(ctx, m, code) + "\n")
 	}
 	return sb.String()
 }
 
-func mpResult(ctx context.Context, m *match) string {
+func mpLine(ctx context.Context, d *matchDetail) string { return seriesLine(ctx, d, "Q") }
+
+func seriesResult(ctx context.Context, m *match, code string) string {
+	if code == "W" {
+		switch m.BpWinner {
+		case "home", "away":
+			return trf(ctx, "🏆 <b>%s</b> yutdi — o‘yin uning foydasiga 1:0 dan boshlanadi", esc(m.teamName(ctx, m.BpWinner)))
+		}
+		return tr(ctx, "🤝 Durang — o‘yin 0:0 dan boshlanadi")
+	}
 	switch m.MpWinner {
 	case "home", "away":
 		return trf(ctx, "🏆 <b>%s</b> yutdi — asosiy hisobga +1 gol", esc(m.teamName(ctx, m.MpWinner)))
 	}
 	return tr(ctx, "🤝 Durang — hech kimga gol qo‘shilmaydi")
+}
+
+func mpResult(ctx context.Context, m *match) string { return seriesResult(ctx, m, "Q") }
+
+// seriesRows: the buttons of a kick series.
+func seriesRows(ctx context.Context, d *matchDetail, code string) [][]button {
+	m := &d.Match
+	k := d.series(code)
+	var rows [][]button
+	switch k.stage {
+	case "":
+		if code == "W" {
+			rows = append(rows, []button{{Text: tr(ctx, "🥅 Bullitality boshlash"), Data: fmt.Sprintf("W:%d:s", m.ID)}})
+		} else {
+			rows = append(rows, []button{{Text: tr(ctx, "🎯 Media penaltini boshlash"), Data: fmt.Sprintf("Q:%d:s", m.ID)}})
+		}
+	case "on":
+		for _, side := range []string{"home", "away"} {
+			if kicks, _, _ := k.tally(side); kicks < k.kicks {
+				c := side[:1]
+				rows = append(rows, []button{
+					{Text: trf(ctx, "✅ %s urdi", m.teamName(ctx, side)), Data: fmt.Sprintf("%s:%d:%s1", code, m.ID, c)},
+					{Text: trf(ctx, "❌ %s o‘tkazdi", m.teamName(ctx, side)), Data: fmt.Sprintf("%s:%d:%s0", code, m.ID, c)},
+				})
+			}
+		}
+		row := []button{{Text: tr(ctx, "🏁 Yakunlash"), Data: fmt.Sprintf("%s:%d:f", code, m.ID)}}
+		if len(k.list) > 0 {
+			row = append([]button{{Text: tr(ctx, "↩️ Oxirgisini bekor qilish"), Data: fmt.Sprintf("%s:%d:u", code, m.ID)}}, row...)
+		}
+		rows = append(rows, row)
+	case "done":
+		if len(k.list) > 0 {
+			rows = append(rows, []button{{Text: tr(ctx, "↩️ Oxirgi zarbani bekor qilish"), Data: fmt.Sprintf("%s:%d:u", code, m.ID)}})
+		}
+	}
+	return rows
 }
 
 func cardsLine(ctx context.Context, d *matchDetail) string {
@@ -131,6 +182,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 	var sb strings.Builder
 	sb.WriteString(header(ctx, m, now()))
 	sb.WriteString(cardsLine(ctx, d))
+	sb.WriteString(seriesLine(ctx, d, "W"))
 	sb.WriteString(mpLine(ctx, d))
 
 	evs := newestFirst(d.Events)
@@ -158,31 +210,12 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 			rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
 		}
 	}
-	// the media penalty series at half time
+	// the kick series: Bullitality before the 1st half, the media penalty at half time
+	if m.Status == "scheduled" {
+		rows = append(rows, seriesRows(ctx, d, "W")...)
+	}
 	if m.Period == "HT" {
-		switch m.MpStage {
-		case "":
-			rows = append(rows, []button{{Text: tr(ctx, "🎯 Media penaltini boshlash"), Data: fmt.Sprintf("Q:%d:s", m.ID)}})
-		case "on":
-			for _, side := range []string{"home", "away"} {
-				if kicks, _, _ := d.mpTally(side); kicks < 3 {
-					c := side[:1]
-					rows = append(rows, []button{
-						{Text: trf(ctx, "✅ %s urdi", m.teamName(ctx, side)), Data: fmt.Sprintf("Q:%d:%s1", m.ID, c)},
-						{Text: trf(ctx, "❌ %s o‘tkazdi", m.teamName(ctx, side)), Data: fmt.Sprintf("Q:%d:%s0", m.ID, c)},
-					})
-				}
-			}
-			row := []button{{Text: tr(ctx, "🏁 Yakunlash"), Data: fmt.Sprintf("Q:%d:f", m.ID)}}
-			if len(d.MediaPenalties) > 0 {
-				row = append([]button{{Text: tr(ctx, "↩️ Oxirgisini bekor qilish"), Data: fmt.Sprintf("Q:%d:u", m.ID)}}, row...)
-			}
-			rows = append(rows, row)
-		case "done":
-			if len(d.MediaPenalties) > 0 {
-				rows = append(rows, []button{{Text: tr(ctx, "↩️ Oxirgi zarbani bekor qilish"), Data: fmt.Sprintf("Q:%d:u", m.ID)}})
-			}
-		}
+		rows = append(rows, seriesRows(ctx, d, "Q")...)
 	}
 	if isLive(m) && m.Period != "HT" {
 		sb.WriteString(trf(ctx, "\nHodisa qaysi jamoaga: <b>%s</b>", esc(m.teamName(ctx, side))))

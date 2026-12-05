@@ -34,6 +34,8 @@ export type Match = {
   mp_stage?: "" | "on" | "done";
   mp_winner?: "" | "home" | "away" | "draw";
   mp_done_at?: string | null;
+  bp_stage?: "" | "on" | "done";
+  bp_winner?: "" | "home" | "away" | "draw";
   clock_paused?: boolean;
   sc_stage?: "" | "pick" | "show";
   sc_half?: number;
@@ -76,6 +78,7 @@ export type MatchDetail = {
   protocol_pdf: string | null;
   cards?: MatchCard[];
   media_penalties?: { id: number; side: "home" | "away"; scored: boolean }[];
+  bullet_penalties?: { id: number; side: "home" | "away"; scored: boolean }[];
   server_time: string;
   row?: MatchRow;
 };

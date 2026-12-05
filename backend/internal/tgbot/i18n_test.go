@@ -119,7 +119,8 @@ func TestLanguageScreens(t *testing.T) {
 	if !strings.Contains(text, "Не начался") || !strings.Contains(text, "Не определена") {
 		t.Errorf("console ru: %s", text)
 	}
-	if kb.Rows[0][0].Text != "▶️ Начать матч" {
+	// Bullitality comes first (it is played before the kick-off), then the start
+	if kb.Rows[0][0].Text != "🥅 Начать Bullitality" || kb.Rows[1][0].Text != "▶️ Начать матч" {
 		t.Errorf("console ru buttons: %+v", kb.Rows)
 	}
 	if b := (&Bot{mode: ModeMedia}).commands(botlang.RU); b[0]["description"] != "Медиаплан команды" {

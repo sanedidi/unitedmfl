@@ -285,7 +285,11 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		return tr(ctx, "🔴 Power ball maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
 
-	case "Q": // the media penalty: s start, h1/h0/a1/a0 a kick, u undo, f finish
+	case "Q", "W": // kick series (Q media penalty, W Bullitality): s start, h1/h0/a1/a0 a kick, u undo, f finish
+		api := "media-penalty"
+		if parts[0] == "W" {
+			api = "bullitality"
+		}
 		var path string
 		var body any = map[string]any{}
 		switch a := arg(2); a {
@@ -302,13 +306,16 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 			return tr(ctx, "Noma’lum tugma"), false, nil
 		}
 		var nd matchDetail
-		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/media-penalty/%s", id, path), body, "", &nd); err != nil {
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/%s/%s", id, api, path), body, "", &nd); err != nil {
 			return "", false, err
 		}
 		toast := tr(ctx, "🎯 Media penalti boshlandi")
+		if parts[0] == "W" {
+			toast = tr(ctx, "🥅 Bullitality boshlandi")
+		}
 		switch {
-		case nd.Match.MpStage == "done" && path != "undo":
-			toast = mpResult(ctx, &nd.Match)
+		case nd.series(parts[0]).stage == "done" && path != "undo":
+			toast = seriesResult(ctx, &nd.Match, parts[0])
 			toast = strings.NewReplacer("<b>", "", "</b>", "").Replace(toast)
 		case path == "undo":
 			toast = tr(ctx, "↩️ Oxirgi zarba bekor qilindi")

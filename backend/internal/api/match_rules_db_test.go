@@ -159,6 +159,32 @@ func TestMatchRules(t *testing.T) {
 	}
 	tick := func() { s.matchRulesTick(ctx, time.Now()) }
 
+	// Bullitality before the 1st half: one kick each
+	bp := func() (string, string) {
+		var st, w string
+		must(conn.QueryRow(`SELECT bp_stage, bp_winner FROM matches WHERE id=$1`, matchID).Scan(&st, &w))
+		return st, w
+	}
+	if c, _ := call("POST", "/bullitality/start", nil); c != 200 {
+		t.Fatalf("bullitality start: %d", c)
+	}
+	call("POST", "/bullitality/kick", map[string]any{"side": "home", "scored": true})
+	if st, _ := bp(); st != "on" {
+		t.Fatalf("one kick is not a result yet: %s", st)
+	}
+	call("POST", "/bullitality/kick", map[string]any{"side": "away", "scored": false})
+	if st, w := bp(); st != "done" || w != "home" {
+		t.Fatalf("home scored, away missed: %s %s", st, w)
+	}
+	if c, _ := call("POST", "/bullitality/kick", map[string]any{"side": "away", "scored": true}); c != 409 {
+		t.Fatalf("a kick after the end: %d", c)
+	}
+	// the away kick was a goal after all: 1:1 — the match starts 0:0
+	call("POST", "/bullitality/undo", nil)
+	call("POST", "/bullitality/kick", map[string]any{"side": "away", "scored": true})
+	if st, w := bp(); st != "done" || w != "draw" {
+		t.Fatalf("both scored: %s %s", st, w)
+	}
 	if c, out := call("POST", "/period", map[string]string{"period": "1H"}); c != 200 {
 		t.Fatalf("1H: %d %v", c, out)
 	}
