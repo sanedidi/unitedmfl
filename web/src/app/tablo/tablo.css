@@ -44,8 +44,9 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-team-name { font: 700 72px/1.05 var(--disp); letter-spacing: -.02em; text-align: center; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-team-meta { font-size: 26px; font-weight: 500; color: var(--n500); }
 .tb-crest { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-family: var(--disp); font-weight: 800; box-shadow: inset 0 0 0 6px rgba(255, 255, 255, .9); flex: none; overflow: hidden; }
-.tb-crest-img { background: #fff; box-shadow: none; }
-.tb-crest-img img { width: 86%; height: 86%; object-fit: contain; }
+.tb-crest-img { background: #fff; box-shadow: 0 0 0 5px rgba(255, 255, 255, .92); }
+/* a crest fills its circle: most are square pictures with their own background */
+.tb-crest-img img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .tb-center { width: 760px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .tb-score { font: 800 300px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb-timer { font: 700 112px/1 var(--disp); color: var(--lime); font-variant-numeric: tabular-nums; }
@@ -167,18 +168,18 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-today-chip.cur b { color: var(--lime); }
 
 /* the day's schedule */
-.tb-day { flex: 1; display: flex; flex-direction: column; gap: 24px; padding: 72px 160px 0; }
+.tb-day { flex: 1; display: flex; flex-direction: column; gap: 24px; padding: 64px 80px 0; }
 .tb-day-t { font: 700 56px/1.1 var(--disp); margin-bottom: 16px; }
-.tb-day-row { display: flex; align-items: center; gap: 40px; padding: 28px 40px; border-radius: 8px; background: var(--n900); }
+.tb-day-row { display: flex; align-items: center; gap: 32px; padding: 28px 36px; border-radius: 8px; background: var(--n900); }
 .tb-day-row.next { background: var(--n800); box-shadow: inset 0 0 0 2px var(--lime); }
 .tb-day-time { font: 700 48px/1 var(--disp); color: var(--n400); }
 .tb-day-row.next .tb-day-time { color: var(--lime); }
-.tb-day-team { flex: 1; display: flex; align-items: center; gap: 24px; font: 700 48px/1 var(--disp); min-width: 0; }
+.tb-day-team { flex: 1; display: flex; align-items: center; gap: 20px; font: 700 44px/1 var(--disp); min-width: 0; }
 .tb-day-team b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-day-team.home { justify-content: flex-end; }
-.tb-day-score { width: 200px; text-align: center; font: 800 56px/1 var(--disp); color: var(--n600); }
+.tb-day-score { width: 140px; flex: none; text-align: center; font: 800 56px/1 var(--disp); color: var(--n600); }
 .tb-day-row.done .tb-day-score { color: #fff; }
-.tb-day-st { width: 300px; text-align: right; font-size: 24px; font-weight: 700; letter-spacing: .08em; color: var(--n500); }
+.tb-day-st { width: 330px; flex: none; text-align: right; font-size: 24px; font-weight: 700; letter-spacing: .08em; color: var(--n500); }
 .tb-day-row.next .tb-day-st { color: var(--lime); }
 
 /* no match today */

@@ -242,7 +242,9 @@ function TeamCol({ team, meta, chip }: { team: TeamRef | null; meta?: string; ch
   return (
     <div className="tb-team">
       <TeamCrest team={team} size={280} />
-      <div className="tb-team-name">{team?.name || tx("Aniqlanmagan")}</div>
+      <div className="tb-team-name" style={(team?.name?.length || 0) > 16 ? { fontSize: 52, whiteSpace: "normal", lineHeight: 1.05 } : (team?.name?.length || 0) > 12 ? { fontSize: 60 } : undefined}>
+        {team?.name || tx("Aniqlanmagan")}
+      </div>
       {meta && <div className="tb-team-meta">{meta}</div>}
       {chip}
     </div>
@@ -820,10 +822,33 @@ function FullTimeScreen({ d, today, now }: { d: MatchDetail; today: Match[]; now
   );
 }
 
+// browsers have no Uzbek date names (uz-UZ prints «M12 5, Sat»): the board names them itself
+const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
+const WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];
+
+/** «5-dekabr, shanba» in Tashkent */
+function dayName(iso: string, tx: ReturnType<typeof useT>) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]),
+  );
+  const wd = new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay();
+  return tx("{0}-{1}, {2}", p.day, tx(MONTHS[+p.month - 1]), tx(WEEKDAYS[wd]));
+}
+
+/** «KEYINGI · 25 daq», «KEYINGI · 3 soat 49 daq» */
+function untilText(ms: number, tx: ReturnType<typeof useT>) {
+  const min = Math.max(0, Math.round(ms / 60e3));
+  if (min < 60) return tx("KEYINGI · {0} daq", min);
+  return tx("KEYINGI · {0} soat {1} daq", Math.floor(min / 60), min % 60);
+}
+
+/** a long team name gets a smaller font instead of being cut off */
+const nameFit = (name?: string) => ((name?.length || 0) > 18 ? { fontSize: 28 } : (name?.length || 0) > 14 ? { fontSize: 36 } : undefined);
+
 function DayScreen({ today, now }: { today: Match[]; now: number }) {
   const tx = useT();
   const first = today[0];
-  const day = first?.kickoff_at ? new Intl.DateTimeFormat("uz-UZ", { timeZone: TZ, day: "numeric", month: "long", weekday: "long" }).format(new Date(first.kickoff_at)) : "";
+  const day = first?.kickoff_at ? dayName(first.kickoff_at, tx) : "";
   const nextId = today.find((x) => x.status === "scheduled" && x.kickoff_at && new Date(x.kickoff_at).getTime() > now - 30 * 60e3)?.id;
   return (
     <div className="tb-screen">
@@ -835,14 +860,14 @@ function DayScreen({ today, now }: { today: Match[]; now: number }) {
           return (
             <div key={x.id} className={`tb-day-row ${st}`}>
               <span className="tb-day-time">{x.kickoff_at ? fmtHM(x.kickoff_at) : "—"}</span>
-              <span className="tb-day-team home"><b>{x.home?.name || "?"}</b><TeamCrest team={x.home} size={72} /></span>
+              <span className="tb-day-team home"><b style={nameFit(x.home?.name)}>{x.home?.name || "?"}</b><TeamCrest team={x.home} size={72} /></span>
               <span className="tb-day-score">{x.status === "finished" ? `${x.home_score ?? 0} : ${x.away_score ?? 0}` : "—"}</span>
-              <span className="tb-day-team"><TeamCrest team={x.away} size={72} /><b>{x.away?.name || "?"}</b></span>
+              <span className="tb-day-team"><TeamCrest team={x.away} size={72} /><b style={nameFit(x.away?.name)}>{x.away?.name || "?"}</b></span>
               <span className="tb-day-st">
                 {st === "done"
                   ? tx("YAKUNLANDI")
                   : st === "next" && x.kickoff_at
-                    ? tx("KEYINGI · {0} daq", Math.max(0, Math.round((new Date(x.kickoff_at).getTime() - now) / 60e3)))
+                    ? untilText(new Date(x.kickoff_at).getTime() - now, tx)
                     : tx("KUTILMOQDA")}
               </span>
             </div>
