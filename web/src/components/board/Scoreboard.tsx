@@ -649,21 +649,59 @@ function MiniScore({ m, extra }: { m: Match; extra?: string }) {
   );
 }
 
+// confetti of the goal screen: fixed pieces (no random on render — the same on every screen)
+const CONFETTI = Array.from({ length: 90 }, (_, i) => {
+  const r = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
+  return { x: r(1) * 100, delay: 0.55 + r(2) * 1.6, dur: 2.6 + r(3) * 2.4, rot: r(4) * 720 - 360, drift: (r(5) - 0.5) * 240, w: 10 + r(6) * 16, kind: Math.floor(r(7) * 4) };
+});
+
+/**
+ * GOL! — 8 seconds: the league ball flies at the screen, a flash and a shake,
+ * the letters slam in one by one over spinning light, confetti, the crest
+ * with pulsing rings, then the scorer and the score.
+ */
 function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
   const tx = useT();
   const team = g.side === "home" ? m.home : m.away;
+  const word = tx("GOL!");
+  const line = `${word}  `.repeat(8);
   return (
     <div className={`tb-screen tb-goal${g.x > 1 ? " x2" : ""}`}>
-      <TeamCrest team={team} size={180} />
-      <div className="tb-goal-row">
-        <div className="tb-goal-t">{tx("GOL!")}</div>
-        {g.x > 1 && <div className="tb-goal-x2">×{g.x}</div>}
+      <div className="tb-g-rays" />
+      <div className="tb-g-marquee" aria-hidden>
+        {[0, 1, 2, 3].map((r) => (
+          <div key={r} className={`tb-g-mq${r % 2 ? " rev" : ""}`}><span>{line}</span><span>{line}</span></div>
+        ))}
       </div>
-      {g.media && <div className="tb-goal-media">⭐ {tx("MEDIA O‘YINCHI GOLI")} <b>×{g.x}</b></div>}
-      <div className="tb-goal-who">
-        {g.player || team?.name || ""} <span>{g.minute}{g.note ? `  ${g.note}` : ""}</span>
+      <div className="tb-g-rings" aria-hidden><i /><i /><i /></div>
+      <div className="tb-g-confetti" aria-hidden>
+        {CONFETTI.map((c, i) => (
+          <i
+            key={i}
+            className={`k${c.kind}`}
+            style={{ left: `${c.x}%`, width: c.w, height: c.w * (c.kind === 3 ? 1 : 0.45), animationDelay: `${c.delay}s`, animationDuration: `${c.dur}s`, ["--rot" as string]: `${c.rot}deg`, ["--drift" as string]: `${c.drift}px` }}
+          />
+        ))}
       </div>
-      <MiniScore m={m} />
+      <img className="tb-g-ball" src="/tablo/ball.png" alt="" />
+      <div className="tb-g-flash" />
+
+      <div className="tb-g-body">
+        <div className="tb-g-crest"><TeamCrest team={team} size={160} /></div>
+        <div className="tb-goal-row">
+          <div className="tb-goal-t" aria-label={word}>
+            {Array.from(word).map((ch, i) => (
+              <span key={i} style={{ animationDelay: `${0.75 + i * 0.12}s` }}>{ch}</span>
+            ))}
+          </div>
+          {g.x > 1 && <div className="tb-goal-x2">×{g.x}</div>}
+        </div>
+        {g.media && <div className="tb-goal-media">⭐ {tx("MEDIA O‘YINCHI GOLI")} <b>×{g.x}</b></div>}
+        <div className="tb-goal-who">
+          {g.player || team?.name || ""} <span>{g.minute}{g.note ? `  ${g.note}` : ""}</span>
+        </div>
+        <div className="tb-g-score"><MiniScore m={m} /></div>
+      </div>
     </div>
   );
 }
