@@ -1,11 +1,11 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { initials, teamColor } from "@/lib/format";
+import { eventMinute, initials, perHalf, teamColor } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useDemo } from "./Demo";
 import type { Match, MatchDetail, MatchEvent, Partner, SecretCard, TeamRef } from "@/lib/types";
 import {
-  boardMode, CARD_LABEL, CARD_POSTER, cardOf, cardVideoSrc, preloadCardVideos, clockSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
+  boardMode, CARD_LABEL, CARD_POSTER, cardOf, cardVideoSrc, preloadCardVideos, shownSec, goalSide, halfNo, inPlay, isGoal, livePhase, mmss,
   SHOWN_EVENTS, SHOW_WINDOW, type BoardMode,
 } from "./logic";
 
@@ -268,7 +268,7 @@ function EventIcon({ e }: { e: MatchEvent }) {
   return <span className={`tb-ball${e.type === "own_goal" ? " og" : ""}`} />;
 }
 
-const minuteOf = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_minute}′` : `${e.minute}′`);
+const minuteOf = (m: Match, e: MatchEvent) => eventMinute(m, e);
 
 function Events({ d }: { d: MatchDetail }) {
   const tx = useT();
@@ -282,7 +282,9 @@ function Events({ d }: { d: MatchDetail }) {
         <span className="tb-ev-x">+1</span>
       </div>
     ));
-  const side = (s: "home" | "away") => list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-3);
+  // at most 3 lines a side (the series points, then the latest events); 4 with both points
+  const side = (s: "home" | "away") =>
+    list.filter((e) => (isGoal(e) ? goalSide(e) : e.side) === s).slice(-Math.max(1, 3 - bonus(s).length));
   const row = (e: MatchEvent, s: "home" | "away") => {
     const note = e.type === "penalty_goal" ? tx("(P)") : e.type === "own_goal" ? tx("(AG)") : "";
     const parts = [
@@ -291,7 +293,7 @@ function Events({ d }: { d: MatchDetail }) {
       note ? <span key="n" className="tb-ev-n">{note}</span> : null,
       e.media ? <span key="md" className="tb-ev-media">MEDIA</span> : null,
       (e.value || 1) > 1 ? <span key="x" className="tb-ev-x">×{e.value}</span> : null,
-      <span key="m" className="tb-ev-m">{minuteOf(e)}</span>,
+      <span key="m" className="tb-ev-m">{minuteOf(d.match, e)}</span>,
     ];
     return <div key={e.id} className="tb-ev">{s === "home" ? parts : parts.reverse()}</div>;
   };
@@ -332,7 +334,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
       setGoals((q) => [
         ...q,
         ...fresh.map((e) => ({
-          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(e), x: e.value || 1, media: !!e.media,
+          id: e.id, side: goalSide(e), player: e.player_name, minute: minuteOf(m, e), x: e.value || 1, media: !!e.media,
           note: e.type === "penalty_goal" ? "(P)" : e.type === "own_goal" ? "(AG)" : "",
         })),
       ]);
@@ -380,7 +382,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
         <div className="tb-count-k">SECRET CARD</div>
         <div className="tb-count-n">{phase.left}</div>
         <div className="tb-count-sub">{tx("Kartalar ochilmoqda…")}</div>
-        <MiniScore m={m} extra={mmss(clockSec(m, now))} />
+        <MiniScore m={m} extra={mmss(shownSec(m, now))} />
       </div>
     );
   }
@@ -398,7 +400,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
 
   const red = phase.kind === "red";
   const paused = !m.clock_started_at;
-  const timer = mmss(clockSec(m, now));
+  const timer = mmss(shownSec(m, now));
   const chip = (side: "home" | "away") => {
     const c = cardOf(d, half, side);
     return c ? <CardChip card={c.card} used={c.used} /> : undefined;
@@ -421,7 +423,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
         <Banner kind="card" title={tx("SECRET CARD yaqinlashmoqda")} sub={tx("{0}-daqiqada taymer to‘xtaydi · har bir jamoa bitta karta oladi", m.card_minute)} left={phase.left} />
       )}
       {phase.kind === "red-soon" && (
-        <Banner kind="red" title={tx("POWER BALL {0}:00 da", (m.half_minutes || 45) * half - (m.red_ball_minutes || 0))} sub={tx("Oxirgi {0} daqiqada har bir gol 2 gol hisoblanadi", m.red_ball_minutes)} left={phase.left} />
+        <Banner kind="red" title={tx("POWER BALL {0}:00 da", (m.half_minutes || 45) * (perHalf(m) ? 1 : half) - (m.red_ball_minutes || 0))} sub={tx("Oxirgi {0} daqiqada har bir gol 2 gol hisoblanadi", m.red_ball_minutes)} left={phase.left} />
       )}
       <Main
         m={m}
@@ -713,7 +715,7 @@ function CardsShow({ d, half, now, sound }: { d: MatchDetail; half: number; now:
             );
           })}
         </div>
-        <div className="tb-result-note"><i />{tx("Taymer {0} da to‘xtatilgan · o‘yin hakam ishorasidan keyin davom etadi", mmss(clockSec(m, now)))}</div>
+        <div className="tb-result-note"><i />{tx("Taymer {0} da to‘xtatilgan · o‘yin hakam ishorasidan keyin davom etadi", mmss(shownSec(m, now)))}</div>
       </div>
     </div>
   );

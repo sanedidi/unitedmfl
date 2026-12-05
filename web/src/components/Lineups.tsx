@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Crest } from "./Crest";
 import { Ball, Close, Swap } from "./Icons";
-import { matchMinute, POSITION_LABEL } from "@/lib/format";
+import { eventMinute, matchMinute, POSITION_LABEL } from "@/lib/format";
 import { minutesPlayed, roleText, slotPoint, surname, teamLineup, type LPlayer, type Side, type TeamLineup } from "@/lib/lineup";
 import { playerPath } from "@/lib/seo";
 import type { MatchDetail, MatchEvent, TeamRef } from "@/lib/types";
@@ -15,7 +15,12 @@ type Mode = "start" | "current" | "bench";
 
 const M = 3, W = 74, H = 111;
 const at = (x: number, y: number) => ({ left: `${((M + x) / W) * 100}%`, top: `${((M + y) / H) * 100}%` });
-const min = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_minute}′` : `${e.minute}′`);
+// minutes are shown per half for the short halves of season 2 (see eventMinute)
+const HalfCtx = createContext<{ half_minutes?: number }>({});
+function useMin() {
+  const m = useContext(HalfCtx);
+  return (e: MatchEvent) => eventMinute(m, e);
+}
 
 const EV_TEXT: Record<string, string> = lazyT({
   goal: "Gol", penalty_goal: "Gol (penalti)", own_goal: "Avtogol", penalty_missed: "Penalti amalga oshmadi",
@@ -32,6 +37,7 @@ function SubArrow({ dir }: { dir: "in" | "out" }) {
 
 function EventChips({ p, showIn = true }: { p: LPlayer; showIn?: boolean }) {
   const tx = useT();
+  const min = useMin();
   const { ev } = p;
   return (
     <span className="lu-chips">
@@ -103,6 +109,7 @@ function Marker({ m, current, selected, onSelect }: { m: Placed; current: boolea
 /* ---------- player popover / sheet ---------- */
 function PlayerCard({ p, team, liveMinute, d, onClose, pos }: { p: LPlayer; team: TeamRef | null; liveMinute: number; d: MatchDetail; onClose: () => void; pos?: { x: number; y: number } }) {
   const tx = useT();
+  const min = useMin();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -194,6 +201,7 @@ function TeamCard({ t, team, mode, selected, onSelect }: { t: TeamLineup; team: 
 
 function BenchCard({ teams, refs }: { teams: TeamLineup[]; refs: Record<Side, TeamRef | null> }) {
   const tx = useT();
+  const min = useMin();
   return (
     <section className="card lu-bench">
       <header className="lu-card-head">
@@ -313,6 +321,7 @@ export function Lineups({ d, live, serverOffset }: { d: MatchDetail; live: boole
   );
 
   return (
+    <HalfCtx.Provider value={m}>
     <div className="lu">
       <div className="lu-bar">
         <div className="lu-modes" role="tablist" aria-label={tx("Tarkib turi")}>
@@ -363,5 +372,6 @@ export function Lineups({ d, live, serverOffset }: { d: MatchDetail; live: boole
 
       {selP && sel && (narrow || !selPos) && <PlayerCard p={selP} team={refs[sel.side]} liveMinute={liveMinute} d={d} onClose={() => setSel(null)} />}
     </div>
+    </HalfCtx.Provider>
   );
 }

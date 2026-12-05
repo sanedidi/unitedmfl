@@ -45,9 +45,10 @@ const STEPS: Step[] = [
   { at: 165, label: "Media penalti · 3-zarba", kind: "live", cards: true, used: true, goals: 2, mp: 3, build: ht("on") },
   { at: 168, label: "Media penalti · g‘olib +1 gol", kind: "live", cards: true, used: true, goals: 2, mp: 4, build: ht("done") },
   { at: 184, label: "Tanaffus · media penalti natijasi", kind: "live", cards: true, used: true, goals: 2, mp: 4, build: (b, s) => ({ ...ht("done")(b, s), mp_done_at: new Date(s - 60e3).toISOString() }) },
-  { at: 189, label: "Yakunlandi", kind: "ft", cards: true, used: true, goals: 2, mp: 4, build: () => ({ status: "finished", period: "FT", clock_started_at: null, clock_offset_sec: 2 * H * 60, sc_half: 2, mp_stage: "done", mp_winner: "home" }) },
+  { at: 189, label: "2-taym · taymer 00:00 dan", kind: "live", cards: true, used: true, goals: 2, mp: 4, build: (_, s) => ({ status: "live", period: "2H", sc_half: 1, mp_stage: "done", mp_winner: "home", ...run(H * 60)(s) }) },
+  { at: 197, label: "Yakunlandi", kind: "ft", cards: true, used: true, goals: 2, mp: 4, build: () => ({ status: "finished", period: "FT", clock_started_at: null, clock_offset_sec: 2 * H * 60, sc_half: 2, mp_stage: "done", mp_winner: "home" }) },
 ];
-const LOOP = 199;
+const LOOP = 207;
 // the media penalty kicks of the demo: 2:0 after two kicks each — decided, home +1
 const MP_KICKS: { side: "home" | "away"; scored: boolean }[] = [
   { side: "home", scored: true }, { side: "away", scored: false }, { side: "home", scored: true }, { side: "away", scored: false },

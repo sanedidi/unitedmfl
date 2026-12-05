@@ -460,7 +460,7 @@ func (b *Bot) pickPlayer(ctx context.Context, op *operator, chatID int64, msgID 
 	if p.kind.code == mediaGoal {
 		label = tr(ctx, "⭐ Media o‘yinchi goli")
 	}
-	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(minute, extra), label, d.Match.teamName(ctx, p.side))
+	toast := fmt.Sprintf("✅ %s · %s · %s", minuteLabel(d.Match.showMin(minute), extra), label, d.Match.teamName(ctx, p.side))
 	if chosen != nil {
 		toast += " · " + chosen.Name
 	}

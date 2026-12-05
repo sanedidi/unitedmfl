@@ -90,6 +90,40 @@ export function matchSeconds(m: ClockFields, now = Date.now(), serverOffsetMs = 
 }
 
 /** Current match minute from clock fields; serverOffsetMs corrects client clock skew. */
+/**
+ * Season 2 (halves shorter than 45 minutes): each half is shown from 0 — the
+ * 2nd half runs 0–20, not 20–40. Minutes are stored from the kick-off; only
+ * what is shown changes. 45-minute halves keep 46′–90′.
+ */
+export const perHalf = (m: { half_minutes?: number }) => !!m.half_minutes && m.half_minutes < 45;
+
+/** a stored minute as it is shown */
+export function shownMinute(m: { half_minutes?: number }, minute: number) {
+  if (!perHalf(m)) return minute;
+  const h = m.half_minutes!;
+  if (minute > 2 * h) return minute - 2 * h;
+  if (minute > h) return minute - h;
+  return minute;
+}
+
+/** «7′», «20+1′» — an event's minute as it is shown */
+export function eventMinute(m: { half_minutes?: number }, e: { minute: number; extra_minute: number }, mark = "′") {
+  const min = shownMinute(m, e.minute);
+  return e.extra_minute ? `${min}+${e.extra_minute}${mark}` : `${min}${mark}`;
+}
+
+/** the part of the match an event belongs to: 1, 2 or 3 (extra time) */
+export function eventHalf(m: { half_minutes?: number }, minute: number) {
+  const h = m.half_minutes || 45;
+  return minute <= h ? 1 : minute <= 2 * h ? 2 : 3;
+}
+
+/** where the shown clock of the current part starts, in seconds */
+export function halfStartSec(m: { half_minutes?: number; period: string }) {
+  if (!perHalf(m)) return 0;
+  return m.period === "2H" ? m.half_minutes! * 60 : m.period === "ET" ? 2 * m.half_minutes! * 60 : 0;
+}
+
 export function matchMinute(m: ClockFields, now = Date.now(), serverOffsetMs = 0) {
   if (m.period === "HT") return "TAN";
   if (m.period === "PEN") return "PEN";
@@ -99,7 +133,8 @@ export function matchMinute(m: ClockFields, now = Date.now(), serverOffsetMs = 0
   const minute = Math.floor(total / 60) + 1;
   const half = m.half_minutes || 45;
   const cap = m.period === "1H" ? half : m.period === "2H" ? half * 2 : half * 2 + 10;
-  return minute > cap ? `${cap}+${minute - cap}'` : `${minute}'`;
+  const show = (x: number) => shownMinute(m, x);
+  return minute > cap ? `${show(cap)}+${minute - cap}'` : `${show(minute)}'`;
 }
 
 export function scoreText(m: Match) {

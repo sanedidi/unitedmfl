@@ -1,3 +1,4 @@
+import { halfStartSec } from "@/lib/format";
 import type { Match, MatchCard, MatchDetail, MatchEvent, SecretCard } from "@/lib/types";
 
 /** What the big screen shows. Pure functions: easy to reason about and to test. */
@@ -28,6 +29,11 @@ export const inPlay = (m: Pick<Match, "status" | "period">) => m.status === "liv
 export function clockSec(m: Pick<Match, "clock_started_at" | "clock_offset_sec">, now: number) {
   if (!m.clock_started_at) return m.clock_offset_sec;
   return m.clock_offset_sec + Math.max(0, (now - new Date(m.clock_started_at).getTime()) / 1000);
+}
+
+/** the clock as the board shows it: each short half from 00:00 (see perHalf) */
+export function shownSec(m: Pick<Match, "clock_started_at" | "clock_offset_sec" | "period" | "half_minutes">, now: number) {
+  return Math.max(0, clockSec(m, now) - halfStartSec(m));
 }
 
 export const mmss = (sec: number) => {

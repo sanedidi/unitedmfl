@@ -64,6 +64,16 @@ function clockSec(m: Match, offset: number) {
 }
 /** Seconds into the current half. */
 const inHalf = (m: Match, offset: number) => clockSec(m, offset) - (halfNo(m) - 1) * halfLen(m) * 60;
+// season 2 (halves shorter than 45 min): each half is shown from 0 — the 2nd
+// half runs 0–20, not 20–40; minutes are stored from the kick-off
+const perHalf = (m: Match) => !!m.half_minutes && m.half_minutes < 45;
+const showMin = (m: Match, min: number) => {
+  if (!perHalf(m)) return min;
+  const h = halfLen(m);
+  return min > 2 * h ? min - 2 * h : min > h ? min - h : min;
+};
+const shownSec = (m: Match, offset: number) =>
+  Math.max(0, clockSec(m, offset) - (perHalf(m) ? (m.period === "2H" ? 1 : m.period === "ET" ? 2 : 0) * halfLen(m) * 60 : 0));
 const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 function clockMinute(m: Match, offset: number): { minute: number; extra: number; label: string } {
@@ -76,8 +86,8 @@ function clockMinute(m: Match, offset: number): { minute: number; extra: number;
   const h = halfLen(m);
   const cap = m.period === "1H" ? h : m.period === "2H" ? 2 * h : 2 * h + 10;
   const pause = m.clock_started_at ? "" : "⏸ ";
-  if (min > cap) return { minute: cap, extra: min - cap, label: `${pause}${cap}+${min - cap}′` };
-  return { minute: min, extra: 0, label: `${pause}${min}′` };
+  if (min > cap) return { minute: cap, extra: min - cap, label: `${pause}${showMin(m, cap)}+${min - cap}′` };
+  return { minute: min, extra: 0, label: `${pause}${showMin(m, min)}′` };
 }
 
 const CARD_LABEL: Record<SecretCard, string> = {
@@ -277,7 +287,7 @@ export function LiveConsolePage() {
           <div>
             <div className="n tnum">{m.home_score ?? 0}:{m.away_score ?? 0}</div>
             <div className="clock" style={{ marginTop: 6 }}>{live ? clock.label : m.status === "scheduled" ? fmtDate(m.kickoff_at) : "FT"}</div>
-            {live && PLAY.includes(m.period) && <div className="small muted tnum">{mmss(clockSec(m, offset.current))}{!m.clock_started_at && ` · ${tx("taymer to‘xtatilgan")}`}</div>}
+            {live && PLAY.includes(m.period) && <div className="small muted tnum">{mmss(shownSec(m, offset.current))}{!m.clock_started_at && ` · ${tx("taymer to‘xtatilgan")}`}</div>}
             {m.home_pen != null && <div className="small muted">{tx("pen. {0}:", m.home_pen)}{m.away_pen}</div>}
           </div>
           <div className="live-team"><Crest team={m.away} size={48} /><span>{m.away?.name}</span></div>
@@ -331,7 +341,7 @@ export function LiveConsolePage() {
         ))}
         {events.length === 0 ? <div className="empty" style={{ padding: 24 }}>{tx("Hali voqealar yo‘q")}</div> : events.map((e) => (
           <div key={e.id} className="row" style={{ padding: "10px 16px", borderTop: "1px solid var(--border)" }}>
-            <b className="tnum" style={{ width: 52 }}>{e.minute}{e.extra_minute ? `+${e.extra_minute}` : ""}′</b>
+            <b className="tnum" style={{ width: 52 }}>{showMin(m, e.minute)}{e.extra_minute ? `+${e.extra_minute}` : ""}′</b>
             <Crest team={e.side === "home" ? m.home : m.away} size={20} />
             <span className="grow ellipsis"><b>{e.media ? `⭐ ${tx("Media o‘yinchi goli")}` : EVENT_LABEL[e.type] || e.type}</b> · {e.type === "formation" ? e.note : e.player_name || "—"}{e.related_player_name && <span className="muted"> ↔ {e.related_player_name}</span>}</span>
             {GOALS.includes(e.type) && (m.red_ball_minutes || m.media_goal_bonus || (e.value || 1) > 1) ? (

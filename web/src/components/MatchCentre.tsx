@@ -4,8 +4,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Crest } from "./Crest";
 import { Ball, Calendar, Clock, Doc, Pin, Play, Swap, Ticket, Users } from "./Icons";
 import { LiveMinute } from "./LiveMinute";
-import { fmtDate, fmtTime, isFileVideo, isLive, matchMinute, STATUS_LABEL, youtubeId } from "@/lib/format";
-import type { MatchDetail, MatchEvent } from "@/lib/types";
+import { eventHalf, eventMinute, fmtDate, fmtTime, isFileVideo, isLive, matchMinute, STATUS_LABEL, youtubeId } from "@/lib/format";
+import type { Match, MatchDetail, MatchEvent } from "@/lib/types";
 import { Lineups } from "./Lineups";
 import { Lightbox, PhotoGrid, PhotoTeaser } from "./MatchPhotos";
 
@@ -41,13 +41,14 @@ function EventIcon({ type }: { type: string }) {
   return <span className="ev-icon muted"><Ball size={18} /></span>;
 }
 
-const minuteText = (e: MatchEvent) => (e.extra_minute ? `${e.minute}+${e.extra_minute}'` : `${e.minute}'`);
+const minuteText = (m: Match, e: MatchEvent) => eventMinute(m, e, "'");
 
-function periodOf(e: MatchEvent) {
+function periodOf(m: Match, e: MatchEvent) {
   const tx = useT();
   if (e.type.startsWith("shootout")) return tx("Penaltilar seriyasi");
-  if (e.minute <= 45) return "1-taym";
-  if (e.minute <= 90) return "2-taym";
+  const h = eventHalf(m, e.minute);
+  if (h === 1) return "1-taym";
+  if (h === 2) return "2-taym";
   return tx("Qo‘shimcha vaqt");
 }
 
@@ -114,7 +115,7 @@ export function MatchCentre({ initial, ticketFallback, ticketOwn }: { initial: M
   const grouped = useMemo(() => {
     const g: { label: string; items: MatchEvent[] }[] = [];
     for (const e of events) {
-      const label = periodOf(e);
+      const label = periodOf(d.match, e);
       if (!g.length || g[g.length - 1].label !== label) g.push({ label, items: [] });
       g[g.length - 1].items.push(e);
     }
@@ -176,9 +177,9 @@ export function MatchCentre({ initial, ticketFallback, ticketOwn }: { initial: M
 
         {hasScore && (goals("home").length > 0 || goals("away").length > 0) && (
           <div className="mc-board" style={{ margin: "14px 0 0", fontSize: 13, color: "var(--text-2)", alignItems: "start" }}>
-            <div style={{ textAlign: "right" }}>{goals("home").map((e) => <div key={e.id}>{e.player_name || "—"} {minuteText(e)}{e.type === "penalty_goal" ? tx(" (p)") : e.type === "own_goal" ? tx(" (a.g.)") : ""}</div>)}</div>
+            <div style={{ textAlign: "right" }}>{goals("home").map((e) => <div key={e.id}>{e.player_name || "—"} {minuteText(d.match, e)}{e.type === "penalty_goal" ? tx(" (p)") : e.type === "own_goal" ? tx(" (a.g.)") : ""}</div>)}</div>
             <Ball size={14} />
-            <div style={{ textAlign: "left" }}>{goals("away").map((e) => <div key={e.id}>{e.player_name || "—"} {minuteText(e)}{e.type === "penalty_goal" ? tx(" (p)") : e.type === "own_goal" ? tx(" (a.g.)") : ""}</div>)}</div>
+            <div style={{ textAlign: "left" }}>{goals("away").map((e) => <div key={e.id}>{e.player_name || "—"} {minuteText(d.match, e)}{e.type === "penalty_goal" ? tx(" (p)") : e.type === "own_goal" ? tx(" (a.g.)") : ""}</div>)}</div>
           </div>
         )}
 
@@ -225,7 +226,7 @@ export function MatchCentre({ initial, ticketFallback, ticketOwn }: { initial: M
                     {g.items.map((e) => (
                       <div className="tl-row" key={e.id}>
                         <div className={`tl-ev home`}>{e.side === "home" && <EventLine e={e} />}</div>
-                        <div className="tl-min">{e.type.startsWith("shootout") ? "•" : minuteText(e)}</div>
+                        <div className="tl-min">{e.type.startsWith("shootout") ? "•" : minuteText(d.match, e)}</div>
                         <div className="tl-ev">{e.side === "away" && <EventLine e={e} />}</div>
                       </div>
                     ))}

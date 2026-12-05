@@ -348,7 +348,7 @@ func logScreen(ctx context.Context, d *matchDetail) (string, *inlineKeyboard) {
 		if e.Value > 1 {
 			x2 += fmt.Sprintf("×%d ", e.Value)
 		}
-		label := fmt.Sprintf("🗑 %s %s %s%s", minuteLabel(e.Minute, e.ExtraMinute), eventIcon[e.Type], x2, surname(who))
+		label := fmt.Sprintf("🗑 %s %s %s%s", minuteLabel(m.showMin(e.Minute), e.ExtraMinute), eventIcon[e.Type], x2, surname(who))
 		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("D:%d:%d", m.ID, e.ID)}})
 	}
 	rows = append(rows, []button{{Text: tr(ctx, "⬅️ Pultga qaytish"), Data: fmt.Sprintf("M:%d", m.ID)}})

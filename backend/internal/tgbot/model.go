@@ -356,9 +356,42 @@ func clock(ctx context.Context, m *match, now time.Time) (minute, extra int, lab
 		pause = "⏸ "
 	}
 	if minute > limit {
-		return limit, minute - limit, fmt.Sprintf("%s%d+%d′", pause, limit, minute-limit)
+		return limit, minute - limit, fmt.Sprintf("%s%d+%d′", pause, m.showMin(limit), minute-limit)
 	}
-	return minute, 0, fmt.Sprintf("%s%d′", pause, minute)
+	return minute, 0, fmt.Sprintf("%s%d′", pause, m.showMin(minute))
+}
+
+// perHalf: the short halves of season 2 count from 0 in each half (the 2nd half
+// runs 0–20, not 20–40). Minutes are stored counted from the kick-off; only
+// what is shown changes. The 45-minute halves keep the usual 46′–90′.
+func (m *match) perHalf() bool { return m.HalfMinutes > 0 && m.HalfMinutes < 45 }
+
+// showMin is a stored minute as it is shown.
+func (m *match) showMin(min int) int {
+	if !m.perHalf() {
+		return min
+	}
+	switch h := m.HalfMinutes; {
+	case min > 2*h:
+		return min - 2*h
+	case min > h:
+		return min - h
+	}
+	return min
+}
+
+// halfStartSec: where the shown clock of the current part of the match starts.
+func (m *match) halfStartSec() int {
+	if !m.perHalf() {
+		return 0
+	}
+	switch m.Period {
+	case "2H":
+		return m.HalfMinutes * 60
+	case "ET":
+		return 2 * m.HalfMinutes * 60
+	}
+	return 0
 }
 
 // mmss is the running time of the half, as on the big screen.
@@ -367,7 +400,7 @@ func mmss(m *match, now time.Time) string {
 	if m.ClockStartedAt != nil {
 		total += max(0, now.Sub(*m.ClockStartedAt).Seconds())
 	}
-	t := int(total)
+	t := max(0, int(total)-m.halfStartSec())
 	return fmt.Sprintf("%02d:%02d", t/60, t%60)
 }
 
@@ -495,7 +528,7 @@ func eventLine(ctx context.Context, m *match, e event) string {
 	if e.Value > 1 {
 		x2 += fmt.Sprintf(" ×%d", e.Value)
 	}
-	return fmt.Sprintf("%s %s%s %s · %s", minuteLabel(e.Minute, e.ExtraMinute), icon, x2, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
+	return fmt.Sprintf("%s %s%s %s · %s", minuteLabel(m.showMin(e.Minute), e.ExtraMinute), icon, x2, html.EscapeString(m.teamName(ctx, e.Side)), html.EscapeString(who))
 }
 
 // Period transitions offered in the console (same as the admin Live-pult).
