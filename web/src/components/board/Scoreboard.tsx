@@ -346,7 +346,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
   const goal = goals[0];
   useEffect(() => {
     if (!goal) return;
-    const t = setTimeout(() => setGoals((q) => q.slice(1)), 8000);
+    const t = setTimeout(() => setGoals((q) => q.slice(1)), 8500);
     return () => clearTimeout(t);
   }, [goal]);
 
@@ -653,11 +653,11 @@ function MiniScore({ m, extra }: { m: Match; extra?: string }) {
 // confetti of the goal screen: fixed pieces (no random on render — the same on every screen)
 const CONFETTI = Array.from({ length: 90 }, (_, i) => {
   const r = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
-  return { x: r(1) * 100, delay: 0.55 + r(2) * 1.6, dur: 2.6 + r(3) * 2.4, rot: r(4) * 720 - 360, drift: (r(5) - 0.5) * 240, w: 10 + r(6) * 16, kind: Math.floor(r(7) * 4) };
+  return { x: r(1) * 100, delay: 1.05 + r(2) * 1.6, dur: 2.6 + r(3) * 2.4, rot: r(4) * 720 - 360, drift: (r(5) - 0.5) * 240, w: 10 + r(6) * 16, kind: Math.floor(r(7) * 4) };
 });
 
 /**
- * GOL! — 8 seconds: the league ball flies at the screen, a flash and a shake,
+ * GOL! — 8.5 seconds: in the dark the league ball flies at the screen, a flash and a shake,
  * the letters slam in one by one over spinning light, confetti, the crest
  * with pulsing rings, then the scorer and the score.
  */
@@ -684,6 +684,7 @@ function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
           />
         ))}
       </div>
+      <div className="tb-g-dark" />
       <img className="tb-g-ball" src="/tablo/ball.png" alt="" />
       <div className="tb-g-flash" />
 
@@ -692,7 +693,7 @@ function GoalScreen({ m, g }: { m: Match; g: GoalShow }) {
         <div className="tb-goal-row">
           <div className="tb-goal-t" aria-label={word}>
             {Array.from(word).map((ch, i) => (
-              <span key={i} style={{ animationDelay: `${0.75 + i * 0.12}s` }}>{ch}</span>
+              <span key={i} style={{ animationDelay: `${1.25 + i * 0.12}s` }}>{ch}</span>
             ))}
           </div>
           {g.x > 1 && <div className="tb-goal-x2">×{g.x}</div>}
