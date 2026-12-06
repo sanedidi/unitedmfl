@@ -396,6 +396,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
         <div className="tb-redflash-t">{tx("POWER BALL!")}</div>
         <div className="tb-redflash-s">{tx("Oxirgi {0} daqiqa  ·  har bir gol = 2 gol", m.red_ball_minutes)}</div>
         <div className="tb-x2">GOL ×2</div>
+        {!m.clock_started_at && <div className="tb-red-wait"><i />{tx("Taymer {0} da to‘xtatilgan · to‘p o‘yinga kirishi kutilmoqda", mmss(shownSec(m, now)))}</div>}
       </div>
     );
   }

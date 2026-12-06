@@ -261,8 +261,23 @@ func TestMatchRules(t *testing.T) {
 	at(1025)
 	tick()
 	expectSignal(SignalRedNow)
+	// the clock stopped at 17:00 until «the ball is in play»
+	if st := get(); st.Running || !st.Paused || st.Offset != 1020 {
+		t.Fatalf("power ball pause: %+v", st)
+	}
+	tick()
+	if st := get(); st.Running {
+		t.Fatalf("power ball pause ended by itself: %+v", st)
+	}
 	if c, _ := call("POST", "/red-ball", nil); c != 200 {
 		t.Fatalf("red ball ack: %d", c)
+	}
+	if st := get(); !st.Running || st.Paused || st.Offset != 1020 {
+		t.Fatalf("the ball is in play — the clock runs: %+v", st)
+	}
+	tick()
+	if st := get(); !st.Running {
+		t.Fatalf("the pause came back: %+v", st)
 	}
 	// a goal at 18′ counts twice
 	c, out = call("POST", "/events", map[string]any{"side": "home", "type": "goal", "minute": 18})

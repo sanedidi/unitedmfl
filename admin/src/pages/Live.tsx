@@ -293,7 +293,7 @@ export function LiveConsolePage() {
           <div className="live-team"><Crest team={m.away} size={48} /><span>{m.away?.name}</span></div>
         </div>
         <div className="stack" style={{ gap: 8 }}>
-          {live && PLAY.includes(m.period) && (m.clock_started_at
+          {live && PLAY.includes(m.period) && !(m.red_pause_half === halfNo(m) && (m.red_ball_ack_half || 0) < halfNo(m) && !m.clock_started_at) && (m.clock_started_at
             ? <button className="btn btn-block" onClick={() => rule("/clock", { action: "pause" }, tx("Taymer to‘xtatildi"))}>⏸ {tx("Taymerni to‘xtatish")}</button>
             : <button className="btn btn-lg btn-block btn-primary" onClick={() => rule("/clock", { action: "resume" }, tx("O‘yin davom etmoqda"))}>▶ {tx("Davom etish")}</button>)}
           {(NEXT[m.period] || []).map((n) => (
@@ -461,8 +461,9 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
       {redOn && !acked && (
         <div className="card card-pad stack" style={{ background: "var(--red-500)", color: "#fff", borderColor: "var(--red-500)", gap: 10 }}>
           <b style={{ fontSize: 20 }}>🔴 {tx("Power ballni maydonga tashlang!")}</b>
+          {!m.clock_started_at && <span>⏸ {tx("Taymer to‘xtatildi. To‘p o‘yinga kirgach tugmani bosing — taymer yana yuradi.")}</span>}
           <span>{tx("Oxirgi {0} daqiqa: har bir gol 2 gol hisoblanadi.", redMin)}</span>
-          <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("Power ball tashlandi"))}>✅ {tx("Tashlandi")}</button>
+          <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("To‘p o‘yinda — taymer yurdi"))}>⚽ {tx("To‘p o‘yinga kirdi")}</button>
         </div>
       )}
       {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Power ball o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}

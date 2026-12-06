@@ -382,7 +382,7 @@ func TestOperatorFlow(t *testing.T) {
 	if !strings.Contains(txt, "POWER BALL") || !strings.Contains(kb, "Gol ×2") || !strings.Contains(kb, "B:"+mid2) {
 		t.Fatalf("red ball console: %s %s", txt, kb)
 	}
-	if a := answers(cb(opTG, "B:"+mid2)); !strings.Contains(a, "Power ball maydonda") {
+	if a := answers(cb(opTG, "B:"+mid2)); !strings.Contains(a, "To‘p o‘yinda") {
 		t.Fatalf("red ball ack: %s", a)
 	}
 	cb(opTG, "S:"+mid2+":h")

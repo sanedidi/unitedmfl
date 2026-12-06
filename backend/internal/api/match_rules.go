@@ -348,7 +348,13 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	res, err := s.DB.ExecContext(r.Context(), `UPDATE matches SET red_ball_ack_half = CASE WHEN period='1H' THEN 1 ELSE 2 END, updated_at=now()
+	// «the ball is in play»: the POWER BALL pause (if any) ends and the clock runs again
+	res, err := s.DB.ExecContext(r.Context(), `UPDATE matches SET
+		red_ball_ack_half = CASE WHEN period='1H' THEN 1 ELSE 2 END,
+		red_pause_half = CASE WHEN period='1H' THEN 1 ELSE 2 END,
+		clock_started_at = CASE WHEN clock_started_at IS NULL AND sc_stage='' THEN now() ELSE clock_started_at END,
+		clock_paused = CASE WHEN clock_started_at IS NULL AND sc_stage='' THEN false ELSE clock_paused END,
+		updated_at=now()
 		WHERE id=$1 AND status='live' AND period IN ('1H','2H')`, id)
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -365,7 +371,8 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 
 // ---------- ticker ----------
 
-// RunMatchRules stops the clock at the card minute and raises Live-pult signals.
+// RunMatchRules stops the clock at the card minute and at the POWER BALL
+// minute, and raises Live-pult signals.
 func (s *Server) RunMatchRules(ctx context.Context) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -381,7 +388,7 @@ func (s *Server) RunMatchRules(ctx context.Context) {
 
 func (s *Server) matchRulesTick(ctx context.Context, now time.Time) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, period, clock_offset_sec + extract(epoch FROM now() - clock_started_at),
-		half_minutes, card_minute, red_ball_minutes, sc_half
+		half_minutes, card_minute, red_ball_minutes, sc_half, red_pause_half, red_ball_ack_half
 		FROM matches WHERE status='live' AND period IN ('1H','2H') AND clock_started_at IS NOT NULL`)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -394,11 +401,12 @@ func (s *Server) matchRulesTick(ctx context.Context, now time.Time) {
 		period                        string
 		total                         float64
 		half, card, red, scHalf, hIdx int
+		redPause, redAck              int
 	}
 	var list []liveRow
 	for rows.Next() {
 		var x liveRow
-		if rows.Scan(&x.id, &x.period, &x.total, &x.half, &x.card, &x.red, &x.scHalf) == nil {
+		if rows.Scan(&x.id, &x.period, &x.total, &x.half, &x.card, &x.red, &x.scHalf, &x.redPause, &x.redAck) == nil {
 			x.hIdx = halfOfPeriod(x.period)
 			list = append(list, x)
 		}
@@ -437,6 +445,23 @@ func (s *Server) matchRulesTick(ctx context.Context, now time.Time) {
 		if x.red > 0 && x.red < x.half {
 			at := float64((x.half - x.red) * 60)
 			switch {
+			// the window opens: the clock stops at 17:00 until «the ball is in play»
+			// (once a half; not when the operator already said so)
+			case in >= at && x.redPause < x.hIdx && x.redAck < x.hIdx:
+				res, err := s.DB.ExecContext(ctx, `UPDATE matches SET clock_offset_sec=$2, clock_started_at=NULL, clock_paused=true,
+					red_pause_half=$3, updated_at=now()
+					WHERE id=$1 AND status='live' AND clock_started_at IS NOT NULL AND red_pause_half < $3`, x.id, int(base+at), x.hIdx)
+				if err != nil {
+					slog.Warn("match rules: power ball pause", "match", x.id, "err", err)
+					continue
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					slog.Info("power ball pause", "match", x.id, "half", x.hIdx)
+					s.broadcastMatch(ctx, x.id)
+					if s.sig.once(key(SignalRedNow), now) {
+						s.signal(MatchSignal{MatchID: x.id, Half: x.hIdx, Kind: SignalRedNow})
+					}
+				}
 			case in >= at && in < float64(x.half*60):
 				if s.sig.once(key(SignalRedNow), now) {
 					s.broadcastMatch(ctx, x.id) // boards that missed the moment refresh

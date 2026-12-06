@@ -41,6 +41,7 @@ export type Match = {
   sc_half?: number;
   sc_show_at?: string | null;
   red_ball_ack_half?: number;
+  red_pause_half?: number; // the half whose POWER BALL pause already happened
   stage: { id: number; name: string; kind: string } | null;
   home: TeamRef | null;
   away: TeamRef | null;

@@ -283,7 +283,7 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/red-ball", id), map[string]any{}, "", &nd); err != nil {
 			return "", false, err
 		}
-		return tr(ctx, "🔴 Power ball maydonda — gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+		return tr(ctx, "⚽ To‘p o‘yinda — taymer yurdi, gollar ×2"), false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
 
 	case "Q", "W": // kick series (Q media penalty, W Bullitality): s start, h1/h0/a1/a0 a kick, u undo, f finish
 		api := "media-penalty"

@@ -203,10 +203,11 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 		if m.ScStage != "" {
 			rows = append(rows, []button{{Text: tr(ctx, "🃏 Secret card — kartalarni tanlash"), Data: fmt.Sprintf("K:%d", m.ID)}})
 		}
-		if m.redBall(now()) && m.RedBallAckHalf < m.halfNo() {
-			rows = append(rows, []button{{Text: tr(ctx, "🔴 Power ball tashlandi"), Data: fmt.Sprintf("B:%d", m.ID)}})
+		redWait := m.redBall(now()) && m.RedBallAckHalf < m.halfNo()
+		if redWait { // the clock stopped at the power ball minute: «the ball is in play» starts it again
+			rows = append(rows, []button{{Text: tr(ctx, "⚽ To‘p o‘yinga kirdi"), Data: fmt.Sprintf("B:%d", m.ID)}})
 		}
-		if m.ClockStartedAt == nil {
+		if m.ClockStartedAt == nil && !redWait {
 			rows = append(rows, []button{{Text: tr(ctx, "▶️ Davom etish (taymerni yoqish)"), Data: fmt.Sprintf("U:%d", m.ID)}})
 		}
 	}

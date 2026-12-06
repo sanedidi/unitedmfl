@@ -3308,4 +3308,7 @@ export const ru: Record<string, string> = {
   "🤝 Durang — o‘yin 0:0 dan boshlanadi": "🤝 Ничья — матч начнётся 0:0",
   "Bullitality boshlandi": "Bullitality началось",
   "Bullitality boshlash": "Начать Bullitality",
+  "Taymer to‘xtatildi. To‘p o‘yinga kirgach tugmani bosing — taymer yana yuradi.": "Таймер остановлен. Когда мяч введён в игру, нажмите кнопку — таймер пойдёт дальше.",
+  "To‘p o‘yinda — taymer yurdi": "Мяч в игре — таймер идёт",
+  "To‘p o‘yinga kirdi": "Мяч в игре",
 };

@@ -697,4 +697,5 @@ export const ru: Record<string, string> = {
   "juma": "пятница",
   "shanba": "суббота",
   "KEYINGI · {0} soat {1} daq": "СЛЕДУЮЩИЙ · {0} ч {1} мин",
+  "Taymer {0} da to‘xtatilgan · to‘p o‘yinga kirishi kutilmoqda": "Таймер остановлен на {0} · ждём ввода мяча в игру",
 };
