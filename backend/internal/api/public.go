@@ -254,8 +254,11 @@ func (s *Server) computeStandings(ctx context.Context, seasonID int64) (map[stri
 	}
 	rows.Close()
 	res, err := s.DB.QueryContext(ctx, `SELECT m.home_team_id, m.away_team_id, m.home_score, m.away_score, extract(epoch FROM coalesce(m.kickoff_at, m.created_at))::bigint
-		FROM matches m JOIN stages st ON st.id = m.stage_id
-		WHERE m.season_id = $1 AND m.published AND st.kind = 'group' AND m.status = 'finished'
+		FROM matches m LEFT JOIN stages st ON st.id = m.stage_id
+		JOIN teams h ON h.id = m.home_team_id JOIN teams a ON a.id = m.away_team_id
+		WHERE m.season_id = $1 AND m.published AND m.status = 'finished'
+		  -- a group stage match; a match left without a stage counts when both teams are in one group
+		  AND (st.kind = 'group' OR (m.stage_id IS NULL AND h.group_label <> '' AND h.group_label = a.group_label))
 		  AND m.home_team_id IS NOT NULL AND m.away_team_id IS NOT NULL AND m.home_score IS NOT NULL AND m.away_score IS NOT NULL`, seasonID)
 	if err != nil {
 		return nil, err
