@@ -67,6 +67,8 @@ func run() error {
 	go server.RunInstagramSync(ctx)
 	// site visitors: forget quiet tabs, daily totals, raw hits kept 90 days
 	go server.RunVisitStats(ctx)
+	// dashboard «Server holati»: CPU load, folder sizes, daily disk sample, SSL expiry
+	go server.RunSystemSampler(ctx)
 
 	handler := server.Routes()
 	// Telegram Live-pult: runs inside the API and calls the same handlers in-process
@@ -74,6 +76,7 @@ func run() error {
 		bot := tgbot.New(tgbot.Options{Token: cfg.TelegramToken, APIURL: cfg.TelegramAPIURL, DB: conn, Tokens: server.Tokens, Roles: server.Roles, API: handler})
 		// Secret cards and the red ball: the bot tells operators what to do
 		server.OnSignal = func(sig api.MatchSignal) { bot.Notify(ctx, sig.MatchID, sig.Half, sig.Kind) }
+		server.SetBot("live", bot)
 		go bot.Run(ctx)
 	} else {
 		slog.Info("telegram bot disabled: TELEGRAM_BOT_TOKEN is empty")
@@ -88,6 +91,7 @@ func run() error {
 		} else {
 			mbot := tgbot.New(tgbot.Options{Mode: tgbot.ModeMedia, Token: cfg.MediaBotToken, APIURL: cfg.TelegramAPIURL, DB: conn, Tokens: server.Tokens, Roles: server.Roles, API: handler,
 				ImagesDir: filepath.Join(cfg.UploadDir, "images"), PublicBaseURL: cfg.PublicBaseURL})
+			server.SetBot("media", mbot)
 			go mbot.Run(ctx)
 		}
 	} else {

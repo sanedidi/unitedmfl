@@ -38,6 +38,7 @@ type Server struct {
 	stk            *stickerSvc // Telegram stickers from team logos
 	wb             *wbSvc      // Wildberries store
 	leagueMu       sync.Mutex  // one league kit pass at a time
+	sys            sysState    // dashboard «Server holati» (dashboard_system.go)
 
 	// match rules (match_rules.go): Live-pult signals, each sent once
 	OnSignal func(MatchSignal)
@@ -152,6 +153,8 @@ func (s *Server) Routes() http.Handler {
 			r.Use(s.requireAuth)
 			r.Get("/me", s.me)
 			r.With(s.can(auth.PermDashboard)).Get("/dashboard", s.dashboard)
+			// server resources and containers: for those who manage the admin users
+			r.With(s.can(auth.PermUsers)).Get("/dashboard/system", s.systemStatus)
 			r.With(s.can(auth.PermDashboard)).Get("/visitors", s.visitorStats)
 			r.With(s.can(auth.PermDashboard)).Get("/visitors/online", s.visitorsOnline)
 			r.With(s.can(auth.PermUploads)).Post("/uploads", s.uploadImage)
@@ -244,7 +247,7 @@ func (s *Server) Routes() http.Handler {
 			r.With(s.can(auth.PermBanners)).Put("/banners/order", s.reorderBanners)
 			s.mountHomepage(r)
 			s.mountPartners(r)
-			s.mountStaff(r) // Liga jamoasi
+			s.mountStaff(r)    // Liga jamoasi
 			s.mountStickers(r) // Telegram stickers from team logos
 			s.mountMedia(r)    // Media reja: team Instagram plans
 			s.mountCRUD(r, auth.PermVideos, "/videos", videosRes)

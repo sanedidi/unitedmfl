@@ -13,6 +13,10 @@ RUN apk add --no-cache ca-certificates tzdata poppler-utils tesseract-ocr tesser
  && mkdir -p /data/uploads && chown -R app:app /data
 ENV TZ=Asia/Tashkent UPLOAD_DIR=/data/uploads ADDR=:8080
 COPY --from=build /out/api /usr/local/bin/api
+# shown on the dashboard («Oxirgi deploy»); set by deploy/deploy.sh
+ARG GIT_COMMIT=""
+ARG BUILT_AT=""
+ENV APP_COMMIT=$GIT_COMMIT APP_BUILT_AT=$BUILT_AT
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

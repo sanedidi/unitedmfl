@@ -42,6 +42,8 @@ type Config struct {
 	AIInternalToken    string        // shared secret sent to the AI service
 	WebInternalURL     string        // the site container, for brand assets (logo) sent to the AI service
 	SiteURL            string        // public origin of the site (team page links in registration notices)
+	ProxyInternalURL   string        // the proxy container, checked on the dashboard; empty = not checked
+	BackupDir          string        // daily backups mounted read-only (dashboard: last backup); empty = not shown
 	RegisterURL        string        // public origin of the team registration site; empty = admin shows only the code
 	EskizEmail         string        // SMS codes for the registration site (notify.eskiz.uz); empty = no SMS
 	EskizPassword      string
@@ -114,6 +116,8 @@ func Load() (*Config, error) {
 		AIInternalToken:     env("AI_INTERNAL_TOKEN", ""),
 		WebInternalURL:      strings.TrimRight(env("WEB_INTERNAL_URL", "http://web:3000"), "/"),
 		SiteURL:             strings.TrimRight(env("SITE_URL", ""), "/"),
+		ProxyInternalURL:    strings.TrimRight(env("PROXY_INTERNAL_URL", ""), "/"),
+		BackupDir:           env("BACKUP_MOUNT", ""),
 		RegisterURL:         strings.TrimRight(env("REGISTER_PUBLIC_URL", ""), "/"),
 		EskizEmail:          env("ESKIZ_EMAIL", ""),
 		EskizPassword:       env("ESKIZ_PASSWORD", ""),

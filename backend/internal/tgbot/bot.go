@@ -66,6 +66,12 @@ type Bot struct {
 
 	imagesDir, publicBase string
 
+	// health for the admin dashboard
+	hMu      sync.Mutex
+	username string
+	lastOK   time.Time
+	lastErr  string
+
 	mu       sync.Mutex
 	sessions map[int64]*session // by chat id; lost on restart, which only resets the picker
 	langs    map[int64]string   // chat id → picked language ("" — never picked), cache of tg_bot_lang
@@ -133,8 +139,12 @@ func (b *Bot) Run(ctx context.Context) {
 	var me tgUser
 	if err := b.tg.call(ctx, "getMe", map[string]any{}, &me); err != nil {
 		slog.Error("telegram bot: getMe failed, check TELEGRAM_BOT_TOKEN", "err", err)
+		b.setHealth("", err)
 	} else {
 		slog.Info("telegram bot started", "username", me.Username, "mode", b.mode)
+		b.hMu.Lock()
+		b.username = me.Username
+		b.hMu.Unlock()
 	}
 
 	var offset int64
@@ -146,6 +156,7 @@ func (b *Bot) Run(ctx context.Context) {
 				return
 			}
 			slog.Warn("telegram getUpdates", "err", err)
+			b.setHealth("", err)
 			select {
 			case <-time.After(backoff):
 			case <-ctx.Done():
@@ -155,10 +166,29 @@ func (b *Bot) Run(ctx context.Context) {
 			continue
 		}
 		backoff = time.Second
+		b.setHealth("ok", nil)
 		for _, u := range updates {
 			offset = u.UpdateID + 1
 			b.safeHandle(ctx, u)
 		}
+	}
+}
+
+// Health is shown on the admin dashboard: the bot name, the last good poll
+// of Telegram (every ~30 s while running) and the last error.
+func (b *Bot) Health() (username string, lastOK time.Time, lastErr string) {
+	b.hMu.Lock()
+	defer b.hMu.Unlock()
+	return b.username, b.lastOK, b.lastErr
+}
+
+func (b *Bot) setHealth(ok string, err error) {
+	b.hMu.Lock()
+	defer b.hMu.Unlock()
+	if ok != "" {
+		b.lastOK, b.lastErr = time.Now(), ""
+	} else if err != nil {
+		b.lastErr = err.Error()
 	}
 }
 

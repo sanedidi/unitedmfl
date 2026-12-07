@@ -68,6 +68,10 @@ if ! grep -q '^REGISTER_PUBLIC_URL=' .env; then
 fi
 
 log "Building and starting containers"
+# the dashboard shows which commit runs and when it was built; backups folder is mounted read-only
+export GIT_COMMIT="$(git -C "$DIR" rev-parse --short HEAD 2>/dev/null || true)"
+export BUILT_AT="$(date -Iseconds)"
+mkdir -p "${BACKUP_DIR:-/var/backups/unitedmfl}"
 docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null 2>&1 || true
 

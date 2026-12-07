@@ -417,32 +417,6 @@ func (s *Server) reorderBanners(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	seasonID, err := s.activeSeasonID(r.Context(), r)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	s.respondQuery(w, r, `SELECT json_build_object(
-		'kpi', json_build_object(
-			'matches_total', (SELECT count(*) FROM matches WHERE season_id=$1),
-			'matches_planned', (SELECT matches_planned FROM seasons WHERE id=$1),
-			'results_entered', (SELECT count(*) FROM matches WHERE season_id=$1 AND status='finished'),
-			'teams', (SELECT count(*) FROM teams WHERE is_active),
-			'news_published', (SELECT count(*) FROM news WHERE status='published'),
-			'news_drafts', (SELECT count(*) FROM news WHERE status='draft'),
-			'requests_new', (SELECT count(*) FROM contact_requests WHERE status='new'),
-			'protocols_review', (SELECT count(*) FROM protocols WHERE status='review'),
-			'applications_new', (SELECT count(*) FROM team_applications WHERE status='submitted')
-				+ (SELECT count(*) FROM team_change_requests WHERE status='submitted')),
-		'upcoming', (SELECT coalesce(json_agg(x ORDER BY x.kickoff_at), '[]') FROM (`+matchSelect+`
-			WHERE (m.season_id=$1 OR m.season_id IS NULL) AND m.status IN ('scheduled','live','halftime') ORDER BY m.kickoff_at NULLS LAST LIMIT 5) x),
-		'recent_results', (SELECT coalesce(json_agg(x ORDER BY x.kickoff_at DESC), '[]') FROM (`+matchSelect+`
-			WHERE (m.season_id=$1 OR m.season_id IS NULL) AND m.status='finished' ORDER BY m.kickoff_at DESC LIMIT 5) x),
-		'activity', (SELECT coalesce(json_agg(a), '[]') FROM (SELECT l.action, l.entity, l.entity_id, l.created_at, u.name AS user_name
-			FROM audit_log l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 10) a))`, seasonID)
-}
-
 var imageTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
 
 // uploadImage stores an image as WebP (see webp.go) and returns its public URL.
