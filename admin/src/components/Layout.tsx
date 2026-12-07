@@ -29,6 +29,7 @@ export const NAV: { group?: string; items: Item[] }[] = [
     { to: "/banners", label: tx("Hero-bannerlar"), icon: <I.image />, perm: "banners" },
     { to: "/videos", label: tx("Videolar"), icon: <I.play />, perm: "videos" },
     { to: "/partners", label: tx("Hamkorlar"), icon: <I.link />, perm: "partners" },
+    { to: "/staff", label: tx("Liga jamoasi"), icon: <I.users />, perm: "staff" },
     { to: "/instagram", label: "Instagram", icon: <I.camera />, perm: "instagram" },
     { to: "/media", label: tx("Media reja"), icon: <I.calendar />, perm: "media" },
   ] },

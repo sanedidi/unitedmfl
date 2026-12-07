@@ -50,6 +50,7 @@ export function Footer() {
             <h4>{tx("Liga")}</h4>
             <ul>
               <li><Link href="/biz-haqimizda">{tx("Liga haqida")}</Link></li>
+              <li><Link href="/jamoamiz">{tx("Jamoamiz")}</Link></li>
               <li><Link href="/hamkorlar">{tx("Hamkorlar")}</Link></li>
               <li><Link href="/biz-haqimizda#aloqa">{tx("Aloqa")}</Link></li>
             </ul>

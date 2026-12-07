@@ -53,6 +53,8 @@ const (
 	PermHomepage = "homepage"
 	// sponsors and partners (Kontent → Hamkorlar)
 	PermPartners = "partners"
+	// the league's own people on the site's «Jamoamiz» page (Kontent → Liga jamoasi)
+	PermStaff = "staff"
 
 	// tickets: sales, orders, refunds, entry security; stadiums: the layout constructor;
 	// scan: the gate scanner
@@ -124,6 +126,7 @@ var Catalog = []PageGroup{
 		{PermBanners, "Hero-bannerlar", "Bannerlar", aVCED},
 		{PermVideos, "Videolar", "Video va yuklash", aVCED},
 		{PermPartners, "Hamkorlar", "Homiylar", aVCED},
+		{PermStaff, "Liga jamoasi", "«Jamoamiz» sahifasi: guruhlar va xodimlar", aVCED},
 		{PermInstagram, "Instagram", "Ulash, postlarni yashirish", aVE},
 		{PermMedia, "Media reja", "Jamoalar Instagram rejasi, postlarni tekshirish", aVE},
 	}},

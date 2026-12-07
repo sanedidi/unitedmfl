@@ -353,6 +353,9 @@ func dbError(err error) error {
 			}
 			return httpx.NewError(http.StatusConflict, "duplicate", "Bunday qiymat allaqachon mavjud: "+pqErr.Constraint)
 		case "23503":
+			if pqErr.Constraint == "league_staff_group_id_fkey" {
+				return httpx.NewError(http.StatusConflict, "reference", "Guruhda xodimlar bor — avval ularni boshqa guruhga o‘tkazing yoki o‘chiring")
+			}
 			return httpx.NewError(http.StatusConflict, "reference", "Bog‘liq yozuv topilmadi yoki ishlatilmoqda")
 		case "23514":
 			switch pqErr.Constraint {

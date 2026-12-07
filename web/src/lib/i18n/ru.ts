@@ -698,4 +698,18 @@ export const ru: Record<string, string> = {
   "shanba": "суббота",
   "KEYINGI · {0} soat {1} daq": "СЛЕДУЮЩИЙ · {0} ч {1} мин",
   "Taymer {0} da to‘xtatilgan · to‘p o‘yinga kirishi kutilmoqda": "Таймер остановлен на {0} · ждём ввода мяча в игру",
+  // Jamoamiz
+  "Ariza qoldirish": "Оставить заявку",
+  "Fotograf, videograf, operator yoki tashkilotchi sifatida qo‘shilmoqchi bo‘lsangiz — ariza qoldiring, biz bog‘lanamiz.": "Хотите присоединиться как фотограф, видеограф, оператор или организатор — оставьте заявку, мы свяжемся с вами.",
+  "Guruhlar": "Группы",
+  "Har bir o‘yin kunini tayyorlaydigan odamlar — rahbariyat, tashkilotchilar va media jamoa.": "Люди, которые готовят каждый игровой день, — руководство, организаторы и медиа-команда.",
+  "Jamoaga qo‘shiling": "Присоединяйтесь к команде",
+  "Jamoamiz": "Команда",
+  "Liga bilan birga ishlashni xohlaysizmi?": "Хотите работать вместе с лигой?",
+  "Liga jamoasi bu yerda tanishtiriladi.": "Здесь мы представим команду лиги.",
+  "United MFL jamoasi": "Команда United MFL",
+  "United MFL jamoasi — rahbariyat, tashkilotchilar va media": "Команда United MFL — руководство, организаторы и медиа",
+  "United MFL media futbol ligasini tayyorlaydigan odamlar: rahbariyat, tashkiliy jamoa va media jamoa.": "Люди, которые делают медиафутбольную лигу United MFL: руководство, организаторы и медиа-команда.",
+  "{0} — Instagram": "{0} — Instagram",
+  "{0} — Telegram": "{0} — Telegram",
 };

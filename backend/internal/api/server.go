@@ -129,6 +129,7 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/homepage/preview", s.publicHomepagePreview)
 		r.Get("/videos", s.publicVideos)
 		r.Get("/partners", s.publicPartners)
+		r.Get("/staff", s.publicStaff) // «Jamoamiz» page
 		r.Get("/instagram", s.publicInstagram)
 		r.Get("/products", s.publicProducts)
 		r.Get("/products/{slug}", s.publicProduct)
@@ -243,6 +244,7 @@ func (s *Server) Routes() http.Handler {
 			r.With(s.can(auth.PermBanners)).Put("/banners/order", s.reorderBanners)
 			s.mountHomepage(r)
 			s.mountPartners(r)
+			s.mountStaff(r) // Liga jamoasi
 			s.mountStickers(r) // Telegram stickers from team logos
 			s.mountMedia(r)    // Media reja: team Instagram plans
 			s.mountCRUD(r, auth.PermVideos, "/videos", videosRes)

@@ -17,6 +17,7 @@ export const NAV = [
   { href: "/yangiliklar", label: "Yangiliklar" },
   { href: "/media", label: "Media" },
   { href: "/merch", label: "Merch" },
+  { href: "/jamoamiz", label: "Jamoamiz" },
 ];
 
 // UZ and RU are published; EN is shown as "coming soon" instead of a dead link.

@@ -306,3 +306,27 @@ export type PartnersData = {
   settings: { title: string; show_cta: boolean; show_block: boolean };
   items: Partner[];
 };
+
+/** The league's own people (admin: Kontent → Liga jamoasi), page /jamoamiz. */
+export type StaffMember = {
+  id: number;
+  full_name: string;
+  role: string;
+  role_ru: string;
+  bio: string;
+  bio_ru: string;
+  photo_url: string;
+  /** usernames without @ */
+  instagram: string;
+  telegram: string;
+  ord: number;
+};
+export type StaffGroup = {
+  id: number;
+  name: string;
+  name_ru: string;
+  /** large: two wide cards per row (leadership) */
+  card_size: "large" | "normal";
+  ord: number;
+  members: StaffMember[];
+};

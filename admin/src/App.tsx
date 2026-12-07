@@ -14,6 +14,7 @@ import { ProductsPage } from "@/pages/Merch";
 import { WildberriesPage } from "@/pages/Wildberries";
 import { BannersPage } from "@/pages/Banners";
 import { PartnersPage } from "@/pages/Partners";
+import { StaffPage } from "@/pages/Staff";
 import { InstagramPage } from "@/pages/Instagram";
 import { StandingsPage } from "@/pages/Standings";
 import { AuditPage, RoleEditPage, RolesPage, UsersPage } from "@/pages/System";
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="homepage" element={<Guard perm="homepage"><HomepageBuilder /></Guard>} />
         <Route path="videos/*" element={<Guard perm="videos"><VideosPage /></Guard>} />
         <Route path="partners/*" element={<Guard perm="partners"><PartnersPage /></Guard>} />
+        <Route path="staff/*" element={<Guard perm="staff"><StaffPage /></Guard>} />
         <Route path="instagram" element={<Guard perm="instagram"><InstagramPage /></Guard>} />
         <Route path="media/*" element={<Guard perm="media"><MediaSection /></Guard>} />
         <Route path="tickets/*" element={<Guard perm="tickets"><TicketsSection /></Guard>} />

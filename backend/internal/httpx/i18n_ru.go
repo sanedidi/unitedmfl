@@ -611,4 +611,8 @@ var ruMessages = map[string]string{
 	"Seriya boshlanmagan yoki tugagan":                                           "Серия не начата или уже закончена",
 	"Bu jamoa zarbalarini urib bo‘ldi":                                           "Эта команда уже пробила свои удары",
 	"true yoki false":                                                            "true или false",
+	"Guruhda xodimlar bor — avval ularni boshqa guruhga o‘tkazing yoki o‘chiring": "В группе есть сотрудники — сначала перенесите их в другую группу или удалите",
+	"Instagram username yoki havolasini kiriting":                                  "Укажите username или ссылку Instagram",
+	"Telegram username (@ bilan) yoki t.me havolasini kiriting":                    "Укажите username Telegram (с @) или ссылку t.me",
+	"Fotoni yuklang":                                                               "Загрузите фото",
 }
