@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -85,7 +86,8 @@ func run() error {
 		if cfg.MediaBotToken == cfg.TelegramToken {
 			slog.Error("media bot disabled: TELEGRAM_MEDIA_BOT_TOKEN must be another bot than TELEGRAM_BOT_TOKEN")
 		} else {
-			mbot := tgbot.New(tgbot.Options{Mode: tgbot.ModeMedia, Token: cfg.MediaBotToken, APIURL: cfg.TelegramAPIURL, DB: conn, Tokens: server.Tokens, Roles: server.Roles, API: handler})
+			mbot := tgbot.New(tgbot.Options{Mode: tgbot.ModeMedia, Token: cfg.MediaBotToken, APIURL: cfg.TelegramAPIURL, DB: conn, Tokens: server.Tokens, Roles: server.Roles, API: handler,
+				ImagesDir: filepath.Join(cfg.UploadDir, "images"), PublicBaseURL: cfg.PublicBaseURL})
 			go mbot.Run(ctx)
 		}
 	} else {

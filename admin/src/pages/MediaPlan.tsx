@@ -14,7 +14,7 @@ import { lang, tx } from "@/lib/i18n";
    links back; moderators approve them here or in the bot. */
 
 /* ---------- types ---------- */
-type State = "done" | "review" | "returned" | "overdue" | "today" | "upcoming";
+type State = "done" | "review" | "story" | "returned" | "overdue" | "today" | "upcoming";
 type Checks = { kind?: string; account?: string; handle?: string; team?: string; on_time?: boolean; checked?: boolean };
 export type MTask = {
   id: number; plan_id: number; group_id: number; group_code: string; team_id: number; team_name: string; ord: number;
@@ -23,6 +23,7 @@ export type MTask = {
   status: string; link: string; checks: Checks; submitted_at: string | null; submitted_by: string; reviewed_at: string | null;
   reviewed_by: string; comment: string; note: string; final_date: string; state: State; label: string;
   item_id: number | null; custom: boolean; edited: string[];
+  story: boolean; story_at: string | null; shot_url: string; shot_at: string | null; shot_due: string | null;
 };
 export type MTeam = { id: number; name: string; short_name: string; crest_url: string; instagram: string; manager_name: string; manager_phone: string; bot: { username: string; name: string }[] };
 type PlanSum = { id: number; group_id: number; final_match_id: number | null; final_date: string; team_ids: number[]; match_date: string;
@@ -39,7 +40,7 @@ type GroupData = {
   teams: MTeam[]; tasks: MTask[]; activity: MEvent[]; members_changed: boolean; members: number[] | null;
 };
 type Template = { id: number; name: string; note: string; cycle_days: number; is_default: boolean; items: number; groups: string[] };
-type Item = { id: number; ord: number; title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string; rival: number; offsets: number[] };
+type Item = { id: number; ord: number; title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string; rival: number; offsets: number[]; story: boolean };
 type Settings = {
   evening_on: boolean; evening_time: string; morning_on: boolean; morning_time: string; deadline_time: string; overdue_on: boolean; overdue_time: string;
   escalate_time: string; report_on: boolean; report_time: string; auto_check: boolean; require_review: boolean;
@@ -48,9 +49,9 @@ type MovePreview = { from: string; to: string; days: number; moved: number; kept
 
 /* ---------- helpers ---------- */
 const STATE_LABEL: Record<State, string> = {
-  done: tx("Bajarildi"), review: tx("Tekshiruvda"), returned: tx("Qaytarildi"), overdue: tx("Kechikdi"), today: tx("Bugun"), upcoming: tx("Kutilmoqda"),
+  done: tx("Bajarildi"), review: tx("Tekshiruvda"), story: tx("Skrinshot kutilmoqda"), returned: tx("Qaytarildi"), overdue: tx("Kechikdi"), today: tx("Bugun"), upcoming: tx("Kutilmoqda"),
 };
-const LEGEND: State[] = ["done", "review", "today", "overdue", "returned", "upcoming"];
+const LEGEND: State[] = ["done", "review", "story", "today", "overdue", "returned", "upcoming"];
 const WD = lang === "ru" ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Ya", "Du", "Se", "Ch", "Pa", "Ju", "Sh"];
 const MONTHS = lang === "ru"
   ? ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
@@ -465,6 +466,7 @@ function CellIcon({ s }: { s: State }) {
   switch (s) {
     case "done": return <I.check size={12} />;
     case "review": return <I.eye size={12} />;
+    case "story": return <I.camera size={12} />;
     case "overdue": return <I.alert size={12} />;
     case "returned": return <I.refresh size={12} />;
     case "today": return <I.calendar size={12} />;
@@ -607,13 +609,14 @@ function TaskDrawer({ id, team, teamIDs = [], onClose, onChange }: { id: number;
           <div className="row wrap" style={{ gap: 6 }}>
             <span className="tag">{tx("{0}-bosqich", t.stage)}</span>
             <span className="tag">{t.with_bloggers ? tx("Blogerlar bilan") : tx("Jamoa o‘zi")}</span>
+            {t.story && <span className="tag mr-story-tag"><I.camera size={12} /> {tx("Stories")}</span>}
             {t.sponsor && <SponsorTag s={t.sponsor} />}
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
             {t.custom ? <span className="mr-pill mr-custom-pill">★ {tx("Maxsus — faqat shu jamoaga")}</span>
               : t.edited.length || t.locked ? <span className="tag"><I.edit size={12} /> {tx("Shablondan · o‘zgartirilgan")}</span>
               : <span className="tag">{tx("Shablondan")}</span>}
-            {pg.edit && !edit && <button className="btn btn-ghost btn-sm" onClick={() => { setEditErr({}); setEdit({ title: t.title, short: t.short, description: t.description, stage: t.stage, with_bloggers: t.with_bloggers, sponsor: t.sponsor }); }}><I.edit size={14} /> {tx("Tahrirlash")}</button>}
+            {pg.edit && !edit && <button className="btn btn-ghost btn-sm" onClick={() => { setEditErr({}); setEdit({ title: t.title, short: t.short, description: t.description, stage: t.stage, with_bloggers: t.with_bloggers, sponsor: t.sponsor, story: t.story }); }}><I.edit size={14} /> {tx("Tahrirlash")}</button>}
           </div>
           {edit ? (
             <div className="card card-pad stack" style={{ gap: 12 }}>
@@ -657,6 +660,7 @@ function TaskDrawer({ id, team, teamIDs = [], onClose, onChange }: { id: number;
                 <a className="btn btn-sm" href={t.link} target="_blank" rel="noopener noreferrer">{tx("Ochish")}</a>
               </div>
               <ChecksList c={t.checks} />
+              {t.story && <StoryShot t={t} />}
             </div>
           ) : (
             <div className="mr-empty-box">
@@ -748,7 +752,7 @@ function TaskDrawer({ id, team, teamIDs = [], onClose, onChange }: { id: number;
 }
 
 /* ---------- task fields (T5, T7) ---------- */
-type TaskForm = { title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string };
+type TaskForm = { title: string; short: string; description: string; stage: number; with_bloggers: boolean; sponsor: string; story: boolean };
 
 function TaskFields({ f, set, err }: { f: TaskForm; set: (f: TaskForm) => void; err: Record<string, string> }) {
   const S = (p: Partial<TaskForm>) => set({ ...f, ...p });
@@ -771,7 +775,39 @@ function TaskFields({ f, set, err }: { f: TaskForm; set: (f: TaskForm) => void; 
         </Field>
         <div className="grow"><Field label={tx("Homiy")} error={err.sponsor}><input className="input" value={f.sponsor} onChange={(e) => S({ sponsor: e.target.value.toUpperCase() })} placeholder="—" /></Field></div>
       </div>
+      <StoryCheck on={f.story} set={(v) => S({ story: v })} />
     </>
+  );
+}
+
+/* Stories: the team posts a story instead of a post, sends its link, and the
+   bot asks for a screenshot 18 hours later. */
+function StoryCheck({ on, set }: { on: boolean; set: (v: boolean) => void }) {
+  return (
+    <label className={`mr-story-opt${on ? " on" : ""}`}>
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span>
+        <b>{tx("Stories (post emas)")}</b>
+        <span className="muted small">{tx("Jamoa stories joylaydi va havolasini yuboradi; 18 soatdan keyin bot stories skrinshotini so‘raydi.")}</span>
+      </span>
+    </label>
+  );
+}
+
+function StoryShot({ t }: { t: MTask }) {
+  if (t.shot_url) {
+    return (
+      <div className="mr-shot">
+        <a href={t.shot_url} target="_blank" rel="noopener noreferrer"><img src={t.shot_url} alt={tx("Stories skrinshoti")} /></a>
+        <span className="muted small">{tx("Skrinshot: {0}", t.shot_at ? fmtDateTime(t.shot_at) : "—")}</span>
+      </div>
+    );
+  }
+  if (t.shot_at) return <div className="muted small" style={{ marginTop: 8 }}>{tx("Skrinshot botda: {0}", fmtDateTime(t.shot_at))}</div>;
+  return (
+    <div className="muted small" style={{ marginTop: 8 }}>
+      <I.camera size={13} /> {t.shot_due ? tx("Skrinshot {0} dan keyin keladi (stories joylanganidan 18 soat o‘tgach)", fmtDateTime(t.shot_due)) : tx("Skrinshot stories havolasidan 18 soat o‘tib keladi")}
+    </div>
   );
 }
 
@@ -780,7 +816,7 @@ function AddTaskModal({ plan, teams, team, date, bot, onClose, onDone }: { plan:
   const toast = useToast();
   const [sel, setSel] = useState<Set<number>>(new Set(team ? [team] : plan.team_ids));
   const [day, setDay] = useState(date || addDays(plan.final_date, -1));
-  const [f, setF] = useState<TaskForm>({ title: "", short: "", description: "", stage: 3, with_bloggers: false, sponsor: "" });
+  const [f, setF] = useState<TaskForm>({ title: "", short: "", description: "", stage: 3, with_bloggers: false, sponsor: "", story: false });
   const [notify, setNotify] = useState(true);
   const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -1243,7 +1279,7 @@ function MediaTemplate() {
     offs[k] = Number(v.replace("−", "-")) || 0;
     upd(i, { offsets: offs });
   };
-  const add = () => setItems((l) => [...l, { id: 0, ord: l.length + 1, title: "", short: "", description: "", stage: l[l.length - 1]?.stage || 1, with_bloggers: false, sponsor: "", rival: 0, offsets: Array.from({ length: cols }, () => 0) }]);
+  const add = () => setItems((l) => [...l, { id: 0, ord: l.length + 1, title: "", short: "", description: "", stage: l[l.length - 1]?.stage || 1, with_bloggers: false, sponsor: "", rival: 0, offsets: Array.from({ length: cols }, () => 0), story: false }]);
   async function save() {
     setBusy(true);
     setErrs({});
@@ -1292,7 +1328,7 @@ function MediaTemplate() {
       <div className="card table-wrap">
         <table className="table mr-tpl">
           <thead><tr>
-            <th /><th>#</th><th>{tx("Topshiriq")}</th><th>{tx("Bosqich")}</th><th>{tx("Kim bilan")}</th><th>{tx("Homiy")}</th><th>{tx("Javob")}</th>
+            <th /><th>#</th><th>{tx("Topshiriq")}</th><th>{tx("Bosqich")}</th><th>{tx("Kim bilan")}</th><th className="center" title={tx("Post emas, stories: 18 soatdan keyin skrinshot")}>{tx("Stories")}</th><th>{tx("Homiy")}</th><th>{tx("Javob")}</th>
             {Array.from({ length: cols }, (_, k) => <th key={k} className="center">{tx("{0}-jamoa", k + 1)}</th>)}
             <th />
           </tr></thead>
@@ -1316,6 +1352,7 @@ function MediaTemplate() {
                   </td>
                   <td><select className="select input-sm" value={it.stage} disabled={ro} onChange={(ev) => upd(i, { stage: Number(ev.target.value) })}>{[1, 2, 3, 4, 5].map((s) => <option key={s} value={s}>{tx("{0}-bosqich", s)}</option>)}</select></td>
                   <td><select className="select input-sm" value={it.with_bloggers ? "1" : ""} disabled={ro} onChange={(ev) => upd(i, { with_bloggers: !!ev.target.value })}><option value="1">{tx("Blogerlar")}</option><option value="">{tx("Jamoa o‘zi")}</option></select></td>
+                  <td className="center"><input type="checkbox" className="mr-story-cb" checked={!!it.story} disabled={ro} title={tx("Post emas, stories: 18 soatdan keyin skrinshot")} aria-label={tx("Stories")} onChange={(ev) => upd(i, { story: ev.target.checked })} /></td>
                   <td><input className="input input-sm" style={{ width: 66 }} value={it.sponsor} disabled={ro} onChange={(ev) => upd(i, { sponsor: ev.target.value.toUpperCase() })} placeholder="—" /></td>
                   <td><select className="select input-sm" value={it.rival} disabled={ro} onChange={(ev) => upd(i, { rival: Number(ev.target.value) })}><option value={0}>—</option><option value={1}>{tx("1-raqibga")}</option><option value={2}>{tx("2-raqibga")}</option><option value={3}>{tx("3-raqibga")}</option></select></td>
                   {Array.from({ length: cols }, (_, k) => {
@@ -1451,6 +1488,7 @@ function MediaReview() {
                   {status !== "review" && t.comment && <span className="small sec">«{t.comment}»</span>}
                 </div>
                 {t.link && <div className="mr-q-checks"><ChecksList c={t.checks} /></div>}
+                {t.story && t.shot_url && <a className="mr-q-shot" href={t.shot_url} target="_blank" rel="noopener noreferrer" title={tx("Stories skrinshoti")}><img src={t.shot_url} alt={tx("Stories skrinshoti")} loading="lazy" /></a>}
                 {pg.edit && status !== "done" && (
                   <div className="row">
                     <button className="btn btn-sm" onClick={() => { setRet(t); setComment(""); }}>{tx("Qaytarish")}</button>

@@ -166,6 +166,7 @@ type existing struct {
 	title, short string
 	descr, spons string
 	bloggers     bool
+	story        bool
 	target       int64
 	offset       int
 }
@@ -178,7 +179,7 @@ type SyncStats struct {
 }
 
 // editable are the fields of a template task the admin may change by hand.
-var editable = []string{"title", "short", "description", "stage", "with_bloggers", "sponsor"}
+var editable = []string{"title", "short", "description", "stage", "with_bloggers", "sponsor", "story"}
 
 func pick[T any](e existing, field string, mine, tpl T) T {
 	if e.edited[field] {
@@ -200,7 +201,7 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 	}
 	today := Today(now)
 	rows, err := q.QueryContext(ctx, `SELECT id, team_id, coalesce(item_id, 0), status, locked, custom, edited, to_char(due_date,'YYYY-MM-DD'), link,
-		ord, stage, title, short, description, sponsor, with_bloggers, coalesce(target_team_id, 0), day_offset
+		ord, stage, title, short, description, sponsor, with_bloggers, coalesce(target_team_id, 0), day_offset, story
 		FROM media_tasks WHERE plan_id = $1`, planID)
 	if err != nil {
 		return st, err
@@ -211,7 +212,7 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 		var e existing
 		var edited pqStrings
 		if err := rows.Scan(&e.id, &e.team, &e.item, &e.status, &e.locked, &e.custom, &edited, &e.due, &e.link,
-			&e.ord, &e.stage, &e.title, &e.short, &e.descr, &e.spons, &e.bloggers, &e.target, &e.offset); err != nil {
+			&e.ord, &e.stage, &e.title, &e.short, &e.descr, &e.spons, &e.bloggers, &e.target, &e.offset, &e.story); err != nil {
 			rows.Close()
 			return st, err
 		}
@@ -264,7 +265,7 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 			e, ok := have[key]
 			if ok {
 				keep[e.id] = true
-				if e.status == "review" || e.status == "done" {
+				if e.status == "review" || e.status == "done" || e.status == "story" {
 					continue
 				}
 				if futureOnly && (e.due <= today || due <= today) {
@@ -276,19 +277,20 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 				title, short := pick(e, "title", e.title, it.Title), pick(e, "short", e.short, it.Short)
 				descr, stage := pick(e, "description", e.descr, it.Description), pick(e, "stage", e.stage, it.Stage)
 				bloggers, sponsor := pick(e, "with_bloggers", e.bloggers, it.WithBloggers), pick(e, "sponsor", e.spons, it.Sponsor)
+				story := pick(e, "story", e.story, it.Story)
 				var tgt int64
 				if target != nil {
 					tgt = *target
 				}
 				if e.ord == it.Ord && e.title == title && e.short == short && e.descr == descr && e.stage == stage && e.bloggers == bloggers &&
-					e.spons == sponsor && e.target == tgt && e.offset == off && e.due == due {
+					e.spons == sponsor && e.target == tgt && e.offset == off && e.due == due && e.story == story {
 					continue
 				}
 				if _, err := q.ExecContext(ctx, `UPDATE media_tasks SET ord=$2, title=$3, short=$4, description=$5, stage=$6, with_bloggers=$7,
-					sponsor=$8, target_team_id=$9, day_offset=$10, due_date=$11::date,
+					sponsor=$8, target_team_id=$9, day_offset=$10, due_date=$11::date, story=$12,
 					evening_sent_at = CASE WHEN due_date = $11::date THEN evening_sent_at END,
 					morning_sent_at = CASE WHEN due_date = $11::date THEN morning_sent_at END, updated_at=now() WHERE id=$1`,
-					e.id, it.Ord, title, short, descr, stage, bloggers, sponsor, target, off, due); err != nil {
+					e.id, it.Ord, title, short, descr, stage, bloggers, sponsor, target, off, due, story); err != nil {
 					return st, err
 				}
 				st.Updated++
@@ -299,8 +301,8 @@ func Sync(ctx context.Context, q Q, planID int64, items []Item, futureOnly bool,
 			}
 			var id int64
 			if err := q.QueryRowContext(ctx, `INSERT INTO media_tasks (plan_id, team_id, item_id, ord, title, short, description, stage, with_bloggers,
-				sponsor, target_team_id, day_offset, due_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date) RETURNING id`,
-				planID, team, it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, target, off, due).Scan(&id); err != nil {
+				sponsor, target_team_id, day_offset, due_date, story) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14) RETURNING id`,
+				planID, team, it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, target, off, due, it.Story).Scan(&id); err != nil {
 				return st, err
 			}
 			keep[id] = true
@@ -357,9 +359,9 @@ type SwitchKept struct {
 // SwitchKeptCounts counts what a template switch leaves as it is.
 func SwitchKeptCounts(ctx context.Context, q Q, planID int64) (SwitchKept, error) {
 	var k SwitchKept
-	err := q.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('done','review')),
-		count(*) FILTER (WHERE custom AND status NOT IN ('done','review')),
-		count(*) FILTER (WHERE NOT custom AND status NOT IN ('done','review') AND (locked OR cardinality(edited) > 0))
+	err := q.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('done','review','story')),
+		count(*) FILTER (WHERE custom AND status NOT IN ('done','review','story')),
+		count(*) FILTER (WHERE NOT custom AND status NOT IN ('done','review','story') AND (locked OR cardinality(edited) > 0))
 		FROM media_tasks WHERE plan_id = $1`, planID).Scan(&k.DoneReview, &k.Custom, &k.Edited)
 	return k, err
 }
@@ -423,7 +425,7 @@ func Preview(ctx context.Context, q Q, p *Plan, newDate string, now time.Time) (
 	out := &MovePreview{From: p.FinalDate, To: newDate, Days: DaysBetween(p.FinalDate, newDate), Rows: []MoveRow{}}
 	if err := q.QueryRowContext(ctx, `SELECT
 		count(*) FILTER (WHERE `+movable+`),
-		count(*) FILTER (WHERE status IN ('done','review')),
+		count(*) FILTER (WHERE status IN ('done','review','story')),
 		count(*) FILTER (WHERE status IN ('todo','returned') AND NOT locked AND due_date < $2::date),
 		count(*) FILTER (WHERE status IN ('todo','returned') AND locked)
 		FROM media_tasks WHERE plan_id = $1`, p.ID, today).Scan(&out.Moved, &out.Kept, &out.Overdue, &out.Locked); err != nil {
@@ -483,7 +485,7 @@ func Keep(ctx context.Context, q Q, p *Plan, actor string) error {
 const taskCols = `t.id, t.plan_id, p.group_id, g.code, t.team_id, tm.name, t.item_id, t.ord, t.title, t.short, t.description, t.stage,
 	t.with_bloggers, t.sponsor, t.target_team_id, coalesce(tt.name,''), t.day_offset, to_char(t.due_date,'YYYY-MM-DD'), t.locked, t.status,
 	t.link, t.checks, t.submitted_at, t.submitted_by, t.reviewed_at, coalesce(u.name,''), t.comment, t.note, to_char(p.final_date,'YYYY-MM-DD'),
-	t.custom, t.edited`
+	t.custom, t.edited, t.story, t.story_at, t.shot_url, t.shot_at, t.shot_file`
 
 const taskFrom = ` FROM media_tasks t JOIN media_plans p ON p.id = t.plan_id JOIN team_groups g ON g.id = p.group_id
 	JOIN teams tm ON tm.id = t.team_id LEFT JOIN teams tt ON tt.id = t.target_team_id LEFT JOIN users u ON u.id = t.reviewed_by`
@@ -503,7 +505,7 @@ func Tasks(ctx context.Context, q Q, where string, now time.Time, args ...any) (
 		if err := rows.Scan(&t.ID, &t.PlanID, &t.GroupID, &t.GroupCode, &t.TeamID, &t.TeamName, &t.ItemID, &t.Ord, &t.Title, &t.Short, &t.Description,
 			&t.Stage, &t.WithBloggers, &t.Sponsor, &t.TargetID, &t.TargetName, &t.DayOffset, &t.DueDate, &t.Locked, &t.Status,
 			&t.Link, &checks, &t.SubmittedAt, &t.SubmittedBy, &t.ReviewedAt, &t.ReviewedBy, &t.Comment, &t.Note, &t.FinalDate,
-			&t.Custom, (*pqStrings)(&t.Edited)); err != nil {
+			&t.Custom, (*pqStrings)(&t.Edited), &t.Story, &t.StoryAt, &t.ShotURL, &t.ShotAt, &t.ShotFile); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(checks, &t.Checks)

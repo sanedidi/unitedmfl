@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -28,12 +29,19 @@ type tgContact struct {
 	UserID      int64  `json:"user_id"`
 }
 
+type tgPhotoSize struct {
+	FileID   string `json:"file_id"`
+	FileSize int64  `json:"file_size"`
+}
+
 type tgMessage struct {
-	MessageID int        `json:"message_id"`
-	From      *tgUser    `json:"from"`
-	Chat      tgChat     `json:"chat"`
-	Text      string     `json:"text"`
-	Contact   *tgContact `json:"contact"`
+	MessageID int           `json:"message_id"`
+	From      *tgUser       `json:"from"`
+	Chat      tgChat        `json:"chat"`
+	Text      string        `json:"text"`
+	Caption   string        `json:"caption"`
+	Contact   *tgContact    `json:"contact"`
+	Photo     []tgPhotoSize `json:"photo"` // sizes of a photo, the largest last
 }
 
 type tgCallback struct {
@@ -83,12 +91,14 @@ func isNotModified(err error) bool {
 }
 
 type client struct {
-	base string // https://api.telegram.org/bot<token>/
-	http *http.Client
+	base  string // https://api.telegram.org/bot<token>/
+	files string // https://api.telegram.org/file/bot<token>/
+	http  *http.Client
 }
 
 func newClient(apiURL, token string) *client {
-	return &client{base: strings.TrimRight(apiURL, "/") + "/bot" + token + "/", http: &http.Client{Timeout: 70 * time.Second}}
+	api := strings.TrimRight(apiURL, "/")
+	return &client{base: api + "/bot" + token + "/", files: api + "/file/bot" + token + "/", http: &http.Client{Timeout: 70 * time.Second}}
 }
 
 func (c *client) call(ctx context.Context, method string, params any, out any) error {
@@ -142,6 +152,63 @@ func (c *client) send(ctx context.Context, chatID int64, text string, markup any
 	var m tgMessage
 	err := c.call(ctx, "sendMessage", p, &m)
 	return m.MessageID, err
+}
+
+// sendPhoto posts a photo (a file id) with an HTML caption.
+func (c *client) sendPhoto(ctx context.Context, chatID int64, photo, caption string, markup any) (int, error) {
+	p := map[string]any{"chat_id": chatID, "photo": photo, "caption": caption, "parse_mode": "HTML"}
+	if markup != nil {
+		p["reply_markup"] = markup
+	}
+	var m tgMessage
+	err := c.call(ctx, "sendPhoto", p, &m)
+	return m.MessageID, err
+}
+
+// editCaption changes the caption of a photo message.
+func (c *client) editCaption(ctx context.Context, chatID int64, msgID int, caption string, kb *inlineKeyboard) error {
+	p := map[string]any{"chat_id": chatID, "message_id": msgID, "caption": caption, "parse_mode": "HTML"}
+	if kb != nil {
+		p["reply_markup"] = kb
+	}
+	err := c.call(ctx, "editMessageCaption", p, nil)
+	if isNotModified(err) {
+		return nil
+	}
+	return err
+}
+
+// download fetches a file sent to the bot (at most limit bytes).
+func (c *client) download(ctx context.Context, fileID string, limit int64) ([]byte, string, error) {
+	var f struct {
+		FilePath string `json:"file_path"`
+	}
+	if err := c.call(ctx, "getFile", map[string]any{"file_id": fileID}, &f); err != nil {
+		return nil, "", err
+	}
+	if f.FilePath == "" {
+		return nil, "", fmt.Errorf("telegram getFile: no file_path")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.files+f.FilePath, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("telegram file: request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("telegram file: HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(data)) > limit {
+		return nil, "", fmt.Errorf("telegram file: larger than %d bytes", limit)
+	}
+	return data, f.FilePath, nil
 }
 
 func (c *client) edit(ctx context.Context, chatID int64, msgID int, text string, kb *inlineKeyboard) error {

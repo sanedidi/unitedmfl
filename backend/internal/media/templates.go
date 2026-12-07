@@ -92,8 +92,8 @@ func CreateTemplate(ctx context.Context, q Q, name, note string, cycleDays int, 
 		return 0, err
 	}
 	if copyFrom > 0 {
-		if _, err := q.ExecContext(ctx, `INSERT INTO media_template_items (template_id, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets)
-			SELECT $1, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets FROM media_template_items WHERE template_id = $2 ORDER BY ord, id`,
+		if _, err := q.ExecContext(ctx, `INSERT INTO media_template_items (template_id, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets, story)
+			SELECT $1, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets, story FROM media_template_items WHERE template_id = $2 ORDER BY ord, id`,
 			id, copyFrom); err != nil {
 			return 0, err
 		}

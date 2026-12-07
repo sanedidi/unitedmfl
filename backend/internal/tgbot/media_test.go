@@ -410,6 +410,81 @@ func TestMediaBot(t *testing.T) {
 		t.Fatalf("picked the only task: %v", texts)
 	}
 
+	// --- a Stories task: the story link first, the screenshot 18 hours later ---
+	deliver()
+	story, err := media.AddTasks(ctx, conn, planID, []int64{free}, media.TaskInput{Title: "Stories", DueDate: "2026-11-29", Story: true}, "test", false, clock)
+	if err != nil || len(story) != 1 || !story[0].Story {
+		t.Fatalf("add story task: %v %v", story, err)
+	}
+	st := story[0].ID
+	if texts, _ = sentTo(cb(freeTG, freeChat, fmt.Sprintf("QL:%d", st)), freeChat); !has(texts, "<b>stories</b> havolasini") {
+		t.Fatalf("story link prompt: %v", texts)
+	}
+	if texts, _ = sentTo(msg(freeTG, freeChat, "https://www.instagram.com/freefc/p/NotAStory1/", nil), freeChat); !has(texts, "stories havolasi emas") {
+		t.Fatalf("a post for a story task: %v", texts)
+	}
+	texts, _ = sentTo(msg(freeTG, freeChat, "https://www.instagram.com/stories/freefc/3456789012345678/", nil), freeChat)
+	if !has(texts, "Stories qabul qilindi") || !has(texts, "<b>30.11 17:05</b> dan keyin") {
+		t.Fatalf("story received: %v", texts)
+	}
+	var stStatus string
+	if err := conn.QueryRowContext(ctx, `SELECT status FROM media_tasks WHERE id = $1 AND story_at IS NOT NULL`, st).Scan(&stStatus); err != nil || stStatus != "story" {
+		t.Fatalf("story status: %q %v", stStatus, err)
+	}
+	if texts, _ = sentTo(deliver(), modChat); len(texts) != 0 {
+		t.Fatalf("moderators get the story before the screenshot: %v", texts)
+	}
+	photo := func(from, chat int64, file string) []tgCall {
+		b.safeHandle(ctx, tgUpdate{Message: &tgMessage{MessageID: 1, From: &tgUser{ID: from, FirstName: "Test"}, Chat: tgChat{ID: chat, Type: "private"},
+			Photo: []tgPhotoSize{{FileID: file + "-small"}, {FileID: file}}}})
+		return fake.take()
+	}
+	if texts, _ = sentTo(photo(freeTG, freeChat, "SHOT-EARLY"), freeChat); !has(texts, "Hali erta") || !has(texts, "30.11 17:05") {
+		t.Fatalf("screenshot too early: %v", texts)
+	}
+	if a := answers(cb(freeTG, freeChat, fmt.Sprintf("QG:%d", st))); !strings.Contains(a, "Hali erta") {
+		t.Fatalf("screenshot button too early: %s", a)
+	}
+	clock = time.Date(2026, 11, 30, 17, 6, 0, 0, media.TZ)
+	b.mediaTick(ctx)
+	texts, kbs = sentTo(fake.take(), freeChat)
+	if !has(texts, "Stories skrinshoti vaqti keldi") || !has(kbs, fmt.Sprintf("QG:%d", st)) {
+		t.Fatalf("screenshot asked: %v %v", texts, kbs)
+	}
+	b.mediaTick(ctx)
+	if texts, _ = sentTo(fake.take(), freeChat); has(texts, "skrinshoti vaqti keldi") {
+		t.Fatalf("screenshot asked twice: %v", texts)
+	}
+	cb(freeTG, freeChat, fmt.Sprintf("QG:%d", st))
+	if texts, _ = sentTo(photo(freeTG, freeChat, "SHOT-1"), freeChat); !has(texts, "Skrinshot qabul qilindi") {
+		t.Fatalf("screenshot received: %v", texts)
+	}
+	var shotPhoto map[string]any
+	for _, c := range deliver() {
+		if c.Method == "sendPhoto" {
+			if id, _ := c.Params["chat_id"].(float64); int64(id) == modChat {
+				shotPhoto = c.Params
+			}
+		}
+	}
+	if shotPhoto == nil || shotPhoto["photo"] != "SHOT-1" || !strings.Contains(fmt.Sprint(shotPhoto["caption"]), "Stories опубликована") ||
+		!strings.Contains(fmt.Sprint(shotPhoto["reply_markup"]), fmt.Sprintf("QA:%d", st)) {
+		t.Fatalf("moderator gets the screenshot: %v", shotPhoto)
+	}
+	b.safeHandle(ctx, tgUpdate{CallbackQuery: &tgCallback{ID: "q", From: tgUser{ID: modTG}, Data: fmt.Sprintf("QA:%d", st),
+		Message: &tgMessage{MessageID: 78, Chat: tgChat{ID: modChat, Type: "private"}, Photo: []tgPhotoSize{{FileID: "SHOT-1"}}}}})
+	edited := false
+	for _, c := range fake.take() {
+		edited = edited || c.Method == "editMessageCaption"
+	}
+	if !edited {
+		t.Fatal("the screenshot card is not updated")
+	}
+	if done, _ := media.GetTask(ctx, conn, st, clock); done == nil || done.Status != "done" || done.ShotFile != "SHOT-1" {
+		t.Fatalf("story task after approval: %+v", done)
+	}
+	deliver()
+
 	// --- the admin changes the manager's phone: the old link stops working ---
 	must(`UPDATE teams SET manager_phone = '998900000000' WHERE id = $1`, pxi)
 	if a := answers(cb(mgrTG, mgrChat, "QP")); !strings.Contains(a, "Нет доступа") {

@@ -47,6 +47,11 @@ type Options struct {
 	Tokens *auth.Issuer
 	Roles  *auth.Roles  // who may use the Live-pult (role pages); nil → read from DB
 	API    http.Handler // the API router (server.Routes())
+
+	// Media bot: where story screenshots are copied (UPLOAD_DIR/images) and
+	// the prefix of their URLs. Empty ImagesDir keeps only the Telegram file.
+	ImagesDir     string
+	PublicBaseURL string
 }
 
 type Bot struct {
@@ -58,6 +63,8 @@ type Bot struct {
 	roles  *auth.Roles
 	api    http.Handler
 	now    func() time.Time
+
+	imagesDir, publicBase string
 
 	mu       sync.Mutex
 	sessions map[int64]*session // by chat id; lost on restart, which only resets the picker
@@ -73,6 +80,7 @@ type session struct {
 	// Media reja bot
 	await       *awaiting // the text this chat is asked for (a link, a reason, a comment)
 	pendingLink string    // a link sent without a task, while the manager picks one
+	pendingShot string    // a screenshot (file id) sent without a task, while the manager picks one
 }
 
 // pending is an event being assembled in the player picker.
@@ -104,6 +112,7 @@ func New(o Options) *Bot {
 		mode: mode,
 		tg:   newClient(o.APIURL, o.Token), botID: botIDFromToken(o.Token), db: o.DB, tokens: o.Tokens, roles: o.Roles, api: o.API,
 		now: time.Now, sessions: map[int64]*session{}, langs: map[int64]string{},
+		imagesDir: o.ImagesDir, publicBase: o.PublicBaseURL,
 	}
 }
 

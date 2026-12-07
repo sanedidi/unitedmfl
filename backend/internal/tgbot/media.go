@@ -2,11 +2,15 @@ package tgbot
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +60,7 @@ func managerObserverKeyboard(ctx context.Context) replyKeyboard {
 
 // awaiting is free text the chat is expected to send next.
 type awaiting struct {
-	kind   string // link, late, cannot, return
+	kind   string // link, shot, late, cannot, return
 	taskID int64
 }
 
@@ -312,6 +316,10 @@ func (b *Bot) onMediaMessage(ctx context.Context, m *tgMessage) bool {
 	}
 	kb := replyKeyboardFor(ctx, len(teams) > 0, op != nil && !edit)
 
+	if len(m.Photo) > 0 && len(teams) > 0 { // a story screenshot
+		b.shotPhoto(ctx, m, s, teams)
+		return true
+	}
 	if s.await != nil {
 		if strings.HasPrefix(text, "/") || isButton(text, btnPlan) || isButton(text, btnReport) {
 			s.await = nil // a command cancels the question
@@ -365,6 +373,9 @@ func (b *Bot) answerAwait(ctx context.Context, m *tgMessage, s *session, teams [
 		}
 		t, err = media.Submit(ctx, b.db, a.taskID, text, managerName(m.From), now)
 		switch {
+		case errors.Is(err, media.ErrNoLink) && t != nil && t.Story, errors.Is(err, media.ErrNotStory):
+			b.sendText(ctx, chatID, tr(ctx, "Bu stories havolasi emas. Stories’ni oching → «…» → «Havolani nusxalash» va shu yerga yuboring: instagram.com/stories/…"), nil)
+			return
 		case errors.Is(err, media.ErrNoLink):
 			b.sendText(ctx, chatID, tr(ctx, "Bu Instagram havolasiga o‘xshamaydi. Post yoki Reels havolasini yuboring: instagram.com/p/… yoki instagram.com/reel/…"), nil)
 			return
@@ -379,6 +390,8 @@ func (b *Bot) answerAwait(ctx context.Context, m *tgMessage, s *session, teams [
 		}
 		s.await = nil
 		b.sendText(ctx, chatID, media.ReceivedText(langOf(ctx), t), nil)
+	case "shot":
+		b.sendText(ctx, chatID, tr(ctx, "📸 Skrinshotni rasm qilib yuboring (fayl emas, oddiy rasm)."), nil)
 	case "late", "cannot":
 		t, err := media.GetTask(ctx, b.db, a.taskID, now)
 		s.await = nil
@@ -523,12 +536,17 @@ func (b *Bot) showManagerPlan(ctx context.Context, chatID int64, teams []manager
 			continue
 		}
 		rows := [][]button{}
+		now := b.now()
 		for _, t := range tasks {
-			if (t.Status == "todo" || t.Status == "returned") && t.State != "upcoming" {
+			if media.WaitsShot(t, now) {
+				rows = append(rows, []button{{Text: tr(ctx, "📸 Skrinshot: ") + t.Label, Data: fmt.Sprintf("QG:%d", t.ID)}})
+			} else if (t.Status == "todo" || t.Status == "returned") && t.State != "upcoming" {
 				rows = append(rows, []button{{Text: tr(ctx, "🔗 Havola: ") + t.Label, Data: fmt.Sprintf("QL:%d", t.ID)}})
-				if len(rows) == 3 {
-					break
-				}
+			} else {
+				continue
+			}
+			if len(rows) == 3 {
+				break
 			}
 		}
 		rows = append(rows, []button{{Text: tr(ctx, "📄 Brieflar"), Data: fmt.Sprintf("QF:%d", mt.TeamID)}, {Text: tr(ctx, "🔄 Yangilash"), Data: "QP"}})
@@ -559,7 +577,7 @@ func (b *Bot) showQueue(ctx context.Context, chatID int64) {
 
 // onMediaCallback handles buttons whose data starts with Q.
 func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
-	chatID, msgID := q.Message.Chat.ID, q.Message.MessageID
+	chatID := q.Message.Chat.ID
 	parts := strings.Split(q.Data, ":")
 	id, _ := strconv.ParseInt(func() string {
 		if len(parts) > 1 {
@@ -593,13 +611,22 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 			if t.Status == "review" {
 				kb = keyboardOf(media.ReviewButtons(langOf(ctx), t))
 			}
+			if t.ShotFile != "" {
+				var markup any
+				if kb != nil {
+					markup = kb
+				}
+				if _, err := b.tg.sendPhoto(ctx, chatID, t.ShotFile, media.ReviewText(langOf(ctx), t), markup); err == nil {
+					return
+				}
+			}
 			_, _ = b.tg.send(ctx, chatID, media.ReviewText(langOf(ctx), t), kb)
 		case "QA":
 			uid := mod.UserID
 			t, err := media.Approve(ctx, b.db, id, &uid, mod.Name, now)
 			if errors.Is(err, media.ErrDone) {
 				answer("Allaqachon tasdiqlangan", false)
-				_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlangan</b>"), &inlineKeyboard{Rows: [][]button{}})
+				_ = b.editCard(ctx, q.Message, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlangan</b>"))
 				return
 			}
 			if err != nil || t == nil {
@@ -607,7 +634,7 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 				return
 			}
 			answer("✅ Tasdiqlandi", false)
-			_ = b.tg.edit(ctx, chatID, msgID, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlandi</b> — ")+media.Esc(mod.Name), &inlineKeyboard{Rows: [][]button{}})
+			_ = b.editCard(ctx, q.Message, media.ReviewText(langOf(ctx), t)+tr(ctx, "\n\n✅ <b>Tasdiqlandi</b> — ")+media.Esc(mod.Name))
 		case "QR":
 			t, err := media.GetTask(ctx, b.db, id, now)
 			if err != nil || t == nil {
@@ -684,7 +711,31 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 		}
 		s.await = &awaiting{kind: "link", taskID: id}
 		answer("", false)
+		if t.Story {
+			b.sendText(ctx, chatID, trf(ctx, "🔗 <b>%s</b>\nInstagram <b>stories</b> havolasini yuboring: stories’ni oching → «…» → «Havolani nusxalash» (instagram.com/stories/…).", media.Esc(t.Label)), nil)
+			return
+		}
 		b.sendText(ctx, chatID, trf(ctx, "🔗 <b>%s</b>\nInstagram post yoki Reels havolasini yuboring.", media.Esc(t.Label)), nil)
+	case "QG": // the story screenshot
+		switch {
+		case t.Status == "done":
+			answer("Bu topshiriq allaqachon tasdiqlangan ✅", true)
+			return
+		case !t.Story || t.StoryAt == nil:
+			answer("Avval stories havolasini yuboring", true)
+			return
+		case !media.WaitsShot(t, now):
+			_ = b.tg.answer(ctx, q.ID, trf(ctx, "⏳ Hali erta: skrinshotni %s dan keyin yuboring.", media.ClockAt(*t.ShotDue)), true)
+			return
+		}
+		answer("", false)
+		if file := s.pendingShot; file != "" {
+			s.pendingShot = ""
+			b.submitShot(ctx, chatID, s, teams, id, file, managerName(&q.From))
+			return
+		}
+		s.await = &awaiting{kind: "shot", taskID: id}
+		b.sendText(ctx, chatID, trf(ctx, "📸 <b>%s</b>\nStories skrinshotini rasm qilib yuboring — ko‘rishlar soni ko‘rinib tursin.", media.Esc(t.Label)), nil)
 	case "QS":
 		link := s.pendingLink
 		s.pendingLink = ""
@@ -709,6 +760,9 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 		text := fmt.Sprintf("📄 <b>%s</b>\n%s\n\n%s", media.Esc(t.Label), media.HumanDayIn(langOf(ctx), t.DueDate), media.Esc(t.Description))
 		if t.WithBloggers {
 			text += tr(ctx, "\nBlogerlar bilan.")
+		}
+		if t.Story {
+			text += "\n" + strings.TrimSuffix(media.StoryNote(langOf(ctx)), "\n")
 		}
 		text += trf(ctx, "\n\nMuddat: %s, %s.", media.ShortDay(t.DueDate), settings.DeadlineTime)
 		b.sendText(ctx, chatID, text, keyboardOf([][]media.Button{{{Text: tr(ctx, "✅ Joyladim — havola yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}}}))
@@ -780,6 +834,12 @@ func (b *Bot) linkedChats(ctx context.Context, moderators bool) []int64 {
 // sendTo sends a message to many chats, each in its own language: render is
 // called with a context carrying the chat's language.
 func (b *Bot) sendTo(ctx context.Context, chats []int64, render func(ctx context.Context) (string, *inlineKeyboard)) error {
+	return b.sendToPhoto(ctx, chats, "", render)
+}
+
+// sendToPhoto is sendTo with a photo (a Telegram file id): the text is its
+// caption. When the photo cannot be sent the text goes alone.
+func (b *Bot) sendToPhoto(ctx context.Context, chats []int64, photo string, render func(ctx context.Context) (string, *inlineKeyboard)) error {
 	var last error
 	langs := b.chatsLang(ctx, chats)
 	for _, c := range chats {
@@ -787,6 +847,13 @@ func (b *Bot) sendTo(ctx context.Context, chats []int64, render func(ctx context
 		var markup any
 		if kb != nil && len(kb.Rows) > 0 {
 			markup = kb
+		}
+		if photo != "" {
+			if _, err := b.tg.sendPhoto(ctx, c, photo, text, markup); err == nil {
+				continue
+			} else {
+				slog.Warn("telegram send photo", "err", err, "chat", c)
+			}
 		}
 		if _, err := b.tg.send(ctx, c, text, markup); err != nil {
 			slog.Warn("telegram send", "err", err, "chat", c)
@@ -821,7 +888,7 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 			slog.Error("media outbox panic", "panic", r)
 		}
 	}()
-	rows, err := b.db.QueryContext(ctx, `SELECT id, team_id, to_moderators, text, buttons, text_ru, buttons_ru FROM media_outbox
+	rows, err := b.db.QueryContext(ctx, `SELECT id, team_id, to_moderators, text, buttons, text_ru, buttons_ru, photo FROM media_outbox
 		WHERE sent_at IS NULL AND attempts < 5 ORDER BY id LIMIT 50`)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -837,11 +904,12 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 		button []byte
 		textRU string
 		btnRU  []byte
+		photo  string
 	}
 	var list []msg
 	for rows.Next() {
 		var m msg
-		if rows.Scan(&m.id, &m.team, &m.mods, &m.text, &m.button, &m.textRU, &m.btnRU) == nil {
+		if rows.Scan(&m.id, &m.team, &m.mods, &m.text, &m.button, &m.textRU, &m.btnRU, &m.photo) == nil {
 			list = append(list, m)
 		}
 	}
@@ -857,7 +925,7 @@ func (b *Bot) deliverOutbox(ctx context.Context) {
 		if m.team.Valid {
 			chats = append(chats, b.managerChats(ctx, m.team.Int64)...)
 		}
-		if err := b.sendTo(ctx, chats, func(ctx context.Context) (string, *inlineKeyboard) {
+		if err := b.sendToPhoto(ctx, chats, m.photo, func(ctx context.Context) (string, *inlineKeyboard) {
 			if langOf(ctx) == botlang.RU && m.textRU != "" { // older messages have no Russian text
 				return m.textRU, keyboardOf(mbRU)
 			}
@@ -921,6 +989,7 @@ func (b *Bot) mediaTick(ctx context.Context) {
 	if hm >= s.EscalateTime {
 		b.escalate(ctx, now, today, s)
 	}
+	b.askShots(ctx, now)
 	if s.ReportOn && hm >= s.ReportTime && s.LastReportOn != today {
 		b.dailyReport(ctx, now, today, s)
 	}
@@ -1050,5 +1119,158 @@ func (b *Bot) notifyMovedFinals(ctx context.Context) {
 				media.Esc(code), media.ShortDay(p.FinalDate), media.ShortDay(p.PendingDate)), nil
 		})
 		_, _ = b.db.ExecContext(ctx, `UPDATE media_plans SET pending_notified = $2::date WHERE id = $1`, p.ID, p.PendingDate)
+	}
+}
+
+// ---------- Stories screenshots ----------
+
+// editCard replaces the text of a moderator's card: the caption when the card
+// is the screenshot, and drops its buttons.
+func (b *Bot) editCard(ctx context.Context, m *tgMessage, text string) error {
+	kb := &inlineKeyboard{Rows: [][]button{}}
+	if len(m.Photo) > 0 {
+		return b.tg.editCaption(ctx, m.Chat.ID, m.MessageID, text, kb)
+	}
+	return b.tg.edit(ctx, m.Chat.ID, m.MessageID, text, kb)
+}
+
+// shotPhoto takes a photo of a manager as a story screenshot: for the task the
+// manager pressed «Skrinshot yuborish» for, or the only one waiting for it;
+// with several the manager picks the task.
+func (b *Bot) shotPhoto(ctx context.Context, m *tgMessage, s *session, teams []managerTeam) {
+	chatID := m.Chat.ID
+	file := m.Photo[len(m.Photo)-1].FileID // the largest size
+	by := managerName(m.From)
+	if s.await != nil && s.await.kind == "shot" {
+		b.submitShot(ctx, chatID, s, teams, s.await.taskID, file, by)
+		return
+	}
+	now := b.now()
+	ids := make([]int64, len(teams))
+	for i, t := range teams {
+		ids[i] = t.TeamID
+	}
+	list, err := media.Tasks(ctx, b.db, `t.team_id = ANY($1::bigint[]) AND t.story AND t.story_at IS NOT NULL AND t.status IN ('story','returned')
+		ORDER BY t.story_at LIMIT 10`, now, int64List(ids))
+	if err != nil {
+		slog.Error("media: story tasks", "err", err)
+		b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
+		return
+	}
+	var ready []*media.Task
+	for _, t := range list {
+		if media.WaitsShot(t, now) {
+			ready = append(ready, t)
+		}
+	}
+	switch {
+	case len(ready) == 1:
+		b.submitShot(ctx, chatID, s, teams, ready[0].ID, file, by)
+	case len(ready) > 1:
+		s.pendingShot = file
+		rows := [][]button{}
+		for _, t := range ready {
+			label := t.Label
+			if len(teams) > 1 {
+				label = t.TeamName + " · " + label
+			}
+			rows = append(rows, []button{{Text: "📸 " + label, Data: fmt.Sprintf("QG:%d", t.ID)}})
+		}
+		_, _ = b.tg.send(ctx, chatID, tr(ctx, "Bu skrinshot qaysi stories uchun? Topshiriqni tanlang:"), &inlineKeyboard{Rows: rows})
+	case len(list) > 0:
+		b.sendText(ctx, chatID, trf(ctx, "⏳ Hali erta: «%s» skrinshotini %s dan keyin yuboring (stories joylanganidan 18 soat o‘tgach). Vaqti kelganda eslataman.",
+			media.Esc(list[0].Label), media.ClockAt(*list[0].ShotDue)), nil)
+	default:
+		b.sendText(ctx, chatID, tr(ctx, "Hozir skrinshot kutilayotgan stories topshirig‘i yo‘q. Post yoki stories havolasini matn qilib yuboring."), nil)
+	}
+}
+
+// submitShot stores a screenshot for a task of the manager.
+func (b *Bot) submitShot(ctx context.Context, chatID int64, s *session, teams []managerTeam, taskID int64, file, by string) {
+	now := b.now()
+	t, err := media.GetTask(ctx, b.db, taskID, now)
+	if err != nil || t == nil || !b.ownsTask(teams, t) {
+		s.await = nil
+		b.sendText(ctx, chatID, tr(ctx, "Topshiriq topilmadi. /reja"), nil)
+		return
+	}
+	if media.WaitsShot(t, now) {
+		// a copy on our server for the admin; the bot keeps the Telegram file id
+		url, err := b.saveShot(ctx, file)
+		if err != nil {
+			slog.Warn("media: save screenshot", "err", err)
+		}
+		t, err = media.SubmitShot(ctx, b.db, taskID, url, file, by, now)
+		if err == nil {
+			s.await = nil
+			b.sendText(ctx, chatID, media.ShotReceivedText(langOf(ctx), t), nil)
+			return
+		}
+		if !errors.Is(err, media.ErrDone) {
+			slog.Error("media: screenshot", "err", err)
+			b.sendText(ctx, chatID, tr(ctx, "Ichki xato. Birozdan so‘ng urinib ko‘ring."), nil)
+			return
+		}
+	}
+	s.await = nil
+	switch {
+	case t.Status == "done":
+		b.sendText(ctx, chatID, tr(ctx, "Bu topshiriq allaqachon tasdiqlangan ✅"), nil)
+	case !t.Story:
+		b.sendText(ctx, chatID, tr(ctx, "Bu topshiriq skrinshot kutmayapti — post havolasini yuboring."), nil)
+	case t.StoryAt == nil || t.ShotDue == nil:
+		b.sendText(ctx, chatID, tr(ctx, "Avval stories havolasini yuboring, skrinshot 18 soatdan keyin."), nil)
+	default:
+		b.sendText(ctx, chatID, trf(ctx, "⏳ Hali erta: skrinshotni %s dan keyin yuboring.", media.ClockAt(*t.ShotDue)), nil)
+	}
+}
+
+// saveShot copies a photo sent to the bot into the uploaded images and
+// returns its URL ("" when the bot has no images folder).
+func (b *Bot) saveShot(ctx context.Context, fileID string) (string, error) {
+	if b.imagesDir == "" {
+		return "", nil
+	}
+	data, path, err := b.tg.download(ctx, fileID, 20<<20)
+	if err != nil {
+		return "", err
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".webp":
+	default:
+		ext = ".jpg"
+	}
+	rnd := make([]byte, 12)
+	if _, err := rand.Read(rnd); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(b.imagesDir, 0o755); err != nil {
+		return "", err
+	}
+	name := "story-" + hex.EncodeToString(rnd) + ext
+	if err := os.WriteFile(filepath.Join(b.imagesDir, name), data, 0o644); err != nil {
+		return "", err
+	}
+	return b.publicBase + "/uploads/images/" + name, nil
+}
+
+// askShots asks managers for the screenshot of stories posted StoryWait ago.
+func (b *Bot) askShots(ctx context.Context, now time.Time) {
+	tasks, err := media.Tasks(ctx, b.db, `t.status = 'story' AND t.story AND t.story_at <= $1 AND t.shot_asked_at IS NULL
+		ORDER BY t.story_at LIMIT 100`, now, now.Add(-media.StoryWait))
+	if err != nil {
+		slog.Warn("media: screenshot reminders", "err", err)
+		return
+	}
+	for _, t := range tasks {
+		if chats := b.managerChats(ctx, t.TeamID); len(chats) > 0 {
+			_ = b.sendTo(ctx, chats, func(ctx context.Context) (string, *inlineKeyboard) {
+				l := langOf(ctx)
+				return media.ShotAskText(l, t), keyboardOf(media.ShotButtons(l, t))
+			})
+			media.Event(ctx, b.db, t.PlanID, &t.ID, "reminder", "bot", fmt.Sprintf("Bot stories skrinshotini so‘radi: %s — «%s»", t.TeamName, t.Label))
+		}
+		_, _ = b.db.ExecContext(ctx, `UPDATE media_tasks SET shot_asked_at = now() WHERE id = $1`, t.ID)
 	}
 }

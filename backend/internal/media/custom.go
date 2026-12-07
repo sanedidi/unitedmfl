@@ -24,6 +24,7 @@ type TaskInput struct {
 	WithBloggers bool   `json:"with_bloggers"`
 	Sponsor      string `json:"sponsor"`
 	DueDate      string `json:"due_date"`
+	Story        bool   `json:"story"`
 }
 
 // TaskPatch changes some fields of a task; nil fields stay.
@@ -35,6 +36,7 @@ type TaskPatch struct {
 	WithBloggers *bool   `json:"with_bloggers"`
 	Sponsor      *string `json:"sponsor"`
 	DueDate      *string `json:"due_date"` // "" puts a template task back on its template day
+	Story        *bool   `json:"story"`
 }
 
 func inPlan(p *Plan, team int64) bool {
@@ -73,9 +75,9 @@ func AddTasks(ctx context.Context, q Q, planID int64, teams []int64, in TaskInpu
 	for _, team := range teams {
 		var id int64
 		if err := q.QueryRowContext(ctx, `INSERT INTO media_tasks (plan_id, team_id, item_id, custom, ord, title, short, description, stage,
-			with_bloggers, sponsor, day_offset, due_date) VALUES ($1,$2,NULL,true,
-			coalesce((SELECT max(ord) FROM media_tasks WHERE plan_id = $1), 0) + 1, $3,$4,$5,$6,$7,$8,$9,$10::date) RETURNING id`,
-			planID, team, in.Title, in.Short, in.Description, in.Stage, in.WithBloggers, in.Sponsor, off, in.DueDate).Scan(&id); err != nil {
+			with_bloggers, sponsor, day_offset, due_date, story) VALUES ($1,$2,NULL,true,
+			coalesce((SELECT max(ord) FROM media_tasks WHERE plan_id = $1), 0) + 1, $3,$4,$5,$6,$7,$8,$9,$10::date,$11) RETURNING id`,
+			planID, team, in.Title, in.Short, in.Description, in.Stage, in.WithBloggers, in.Sponsor, off, in.DueDate, in.Story).Scan(&id); err != nil {
 			return nil, err
 		}
 		t, err := GetTask(ctx, q, id, now)
@@ -103,6 +105,9 @@ func notifyNew(ctx context.Context, q Q, t *Task, now time.Time) {
 		}
 		if t.WithBloggers {
 			b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
+		}
+		if t.Story {
+			b.WriteString(storyLine(l))
 		}
 		rows := [][]Button{{{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}, {Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
 		if t.DueDate <= Today(now) {
@@ -152,6 +157,9 @@ func UpdateTask(ctx context.Context, q Q, id int64, pt TaskPatch, actor string, 
 	}
 	if pt.Sponsor != nil && *pt.Sponsor != t.Sponsor {
 		set("sponsor", *pt.Sponsor)
+	}
+	if pt.Story != nil && *pt.Story != t.Story {
+		set("story", *pt.Story)
 	}
 	if len(sets) > 0 {
 		if !t.Custom {
@@ -229,7 +237,7 @@ func CopyTask(ctx context.Context, q Q, id int64, teams []int64, actor string, n
 		}
 	}
 	return AddTasks(ctx, q, t.PlanID, list, TaskInput{Title: t.Title, Short: t.Short, Description: t.Description, Stage: t.Stage,
-		WithBloggers: t.WithBloggers, Sponsor: t.Sponsor, DueDate: t.DueDate}, actor, notify, now)
+		WithBloggers: t.WithBloggers, Sponsor: t.Sponsor, DueDate: t.DueDate, Story: t.Story}, actor, notify, now)
 }
 
 // ResetTask puts a template task back to the template: texts and day.
@@ -250,8 +258,8 @@ func ResetTask(ctx context.Context, q Q, id int64, actor string, now time.Time) 
 	}
 	var it Item
 	var offs pqInts
-	err = q.QueryRowContext(ctx, `SELECT title, short, description, stage, with_bloggers, sponsor, offsets FROM media_template_items WHERE id = $1`, *t.ItemID).
-		Scan(&it.Title, &it.Short, &it.Description, &it.Stage, &it.WithBloggers, &it.Sponsor, &offs)
+	err = q.QueryRowContext(ctx, `SELECT title, short, description, stage, with_bloggers, sponsor, offsets, story FROM media_template_items WHERE id = $1`, *t.ItemID).
+		Scan(&it.Title, &it.Short, &it.Description, &it.Stage, &it.WithBloggers, &it.Sponsor, &offs, &it.Story)
 	if err != nil {
 		return nil, ErrNotTemplateTask
 	}
@@ -270,10 +278,10 @@ func ResetTask(ctx context.Context, q Q, id int64, actor string, now time.Time) 
 		due = AddDays(p.FinalDate, off)
 	}
 	if _, err := q.ExecContext(ctx, `UPDATE media_tasks SET title=$2, short=$3, description=$4, stage=$5, with_bloggers=$6, sponsor=$7,
-		day_offset=$8, due_date=$9::date, locked=false, edited='{}',
+		day_offset=$8, due_date=$9::date, locked=false, edited='{}', story=$10,
 		evening_sent_at = CASE WHEN due_date = $9::date THEN evening_sent_at END,
 		morning_sent_at = CASE WHEN due_date = $9::date THEN morning_sent_at END, updated_at=now() WHERE id=$1`,
-		id, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, off, due); err != nil {
+		id, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, off, due, it.Story); err != nil {
 		return nil, err
 	}
 	Event(ctx, q, t.PlanID, &t.ID, "edit", actor, fmt.Sprintf("«%s» (%s) shablonga qaytarildi", t.Label, t.TeamName))

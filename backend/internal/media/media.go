@@ -142,11 +142,12 @@ type Item struct {
 	Sponsor      string `json:"sponsor"`
 	Rival        int    `json:"rival"`
 	Offsets      []int  `json:"offsets"`
+	Story        bool   `json:"story"` // Stories, not a post: a screenshot 18 hours later
 }
 
 // LoadTemplate returns the tasks of a template in order.
 func LoadTemplate(ctx context.Context, q Q, templateID int64) ([]Item, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, ord, title, short, description, stage, with_bloggers, sponsor, rival, array_to_json(offsets)
+	rows, err := q.QueryContext(ctx, `SELECT id, ord, title, short, description, stage, with_bloggers, sponsor, rival, array_to_json(offsets), story
 		FROM media_template_items WHERE template_id = $1 ORDER BY ord, id`, templateID)
 	if err != nil {
 		return nil, err
@@ -156,7 +157,7 @@ func LoadTemplate(ctx context.Context, q Q, templateID int64) ([]Item, error) {
 	for rows.Next() {
 		var it Item
 		var offs []byte
-		if err := rows.Scan(&it.ID, &it.Ord, &it.Title, &it.Short, &it.Description, &it.Stage, &it.WithBloggers, &it.Sponsor, &it.Rival, &offs); err != nil {
+		if err := rows.Scan(&it.ID, &it.Ord, &it.Title, &it.Short, &it.Description, &it.Stage, &it.WithBloggers, &it.Sponsor, &it.Rival, &offs, &it.Story); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(offs, &it.Offsets)
@@ -183,8 +184,8 @@ func SaveTemplate(ctx context.Context, q Q, templateID int64, items []Item) ([]I
 		it.Ord = i + 1
 		if it.ID > 0 {
 			res, err := q.ExecContext(ctx, `UPDATE media_template_items SET ord=$2, title=$3, short=$4, description=$5, stage=$6,
-				with_bloggers=$7, sponsor=$8, rival=$9, offsets=$10::int[], updated_at=now() WHERE id=$1 AND template_id=$11`,
-				it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets), templateID)
+				with_bloggers=$7, sponsor=$8, rival=$9, offsets=$10::int[], story=$12, updated_at=now() WHERE id=$1 AND template_id=$11`,
+				it.ID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets), templateID, it.Story)
 			if err != nil {
 				return nil, err
 			}
@@ -193,9 +194,9 @@ func SaveTemplate(ctx context.Context, q Q, templateID int64, items []Item) ([]I
 				continue
 			}
 		}
-		if err := q.QueryRowContext(ctx, `INSERT INTO media_template_items (template_id, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::int[]) RETURNING id`,
-			templateID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets)).Scan(&it.ID); err != nil {
+		if err := q.QueryRowContext(ctx, `INSERT INTO media_template_items (template_id, ord, title, short, description, stage, with_bloggers, sponsor, rival, offsets, story)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::int[],$11) RETURNING id`,
+			templateID, it.Ord, it.Title, it.Short, it.Description, it.Stage, it.WithBloggers, it.Sponsor, it.Rival, intArray(it.Offsets), it.Story).Scan(&it.ID); err != nil {
 			return nil, err
 		}
 		keep = append(keep, it.ID)
@@ -349,11 +350,17 @@ type Task struct {
 	Comment      string     `json:"comment"`
 	Note         string     `json:"note"`
 	FinalDate    string     `json:"final_date"`
-	Custom       bool       `json:"custom"` // added to this team by hand
-	Edited       []string   `json:"edited"` // template fields changed by hand
+	Custom       bool       `json:"custom"`   // added to this team by hand
+	Edited       []string   `json:"edited"`   // template fields changed by hand
+	Story        bool       `json:"story"`    // Stories, not a post
+	StoryAt      *time.Time `json:"story_at"` // the story link came; the screenshot is due StoryWait later
+	ShotURL      string     `json:"shot_url"` // the story screenshot
+	ShotAt       *time.Time `json:"shot_at"`
+	ShotFile     string     `json:"-"` // Telegram file id of the screenshot (media bot)
 	// computed
-	State string `json:"state"` // done, review, returned, overdue, today, upcoming
-	Label string `json:"label"` // «Javob → Benom»
+	State   string     `json:"state"`    // done, review, story, returned, overdue, today, upcoming
+	ShotDue *time.Time `json:"shot_due"` // when the story screenshot may be sent
+	Label   string     `json:"label"`    // «Javob → Benom»
 }
 
 // Label is the short name of a task: «Javob → Benom», «Homiy post (CLICK)».
@@ -371,10 +378,11 @@ func Label(t *Task) string {
 	return t.Title
 }
 
-// State is what the screens show: done, review, returned, overdue, today, upcoming.
+// State is what the screens show: done, review, story (Stories up, the
+// screenshot to come), returned, overdue, today, upcoming.
 func State(status, due, today string) string {
 	switch status {
-	case "done", "review":
+	case "done", "review", "story":
 		return status
 	}
 	switch {
@@ -393,6 +401,10 @@ func (t *Task) fill(today string) {
 	t.State = State(t.Status, t.DueDate, today)
 	if t.Status == "returned" && t.State != "overdue" {
 		t.State = "returned"
+	}
+	if t.Story && t.StoryAt != nil {
+		d := t.StoryAt.Add(StoryWait)
+		t.ShotDue = &d
 	}
 }
 

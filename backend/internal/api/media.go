@@ -96,7 +96,7 @@ func actorOf(r *http.Request) (*int64, string) {
 
 // mediaErr maps the package's plain errors to 400s with their Uzbek text.
 func mediaErr(err error) error {
-	for _, e := range []error{media.ErrDone, media.ErrNoLink, media.ErrComment, media.ErrBadDay, media.ErrNoTeams, media.ErrNotReady,
+	for _, e := range []error{media.ErrDone, media.ErrNoLink, media.ErrNotStory, media.ErrNoStory, media.ErrTooEarly, media.ErrNoShot, media.ErrComment, media.ErrBadDay, media.ErrNoTeams, media.ErrNotReady,
 		media.ErrNoItems, media.ErrTemplateUsed, media.ErrDefaultTpl, media.ErrNoTemplate, media.ErrTeamNotInPlan, media.ErrNotTemplateTask} {
 		if errors.Is(err, e) {
 			msg := err.Error()
@@ -238,7 +238,7 @@ func (s *Server) mediaOverview(w http.ResponseWriter, r *http.Request) {
 		Total      int `json:"total"`
 	}
 	var k kpi
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE due_date = $1::date), count(*) FILTER (WHERE due_date = $1::date AND status IN ('review','done')),
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE due_date = $1::date), count(*) FILTER (WHERE due_date = $1::date AND status IN ('review','done','story')),
 		count(*) FILTER (WHERE status = 'review'), count(*) FILTER (WHERE status IN ('todo','returned') AND due_date < $1::date),
 		count(*) FILTER (WHERE status = 'done'), count(*) FROM media_tasks`, today).Scan(&k.TodayTotal, &k.TodaySent, &k.Review, &k.Overdue, &k.Done, &k.Total); err != nil {
 		httpx.Fail(w, r, err)

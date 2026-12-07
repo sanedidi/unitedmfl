@@ -32,6 +32,12 @@ type Msg func(lang string) (string, [][]Button)
 // every moderator. The message is stored in both languages: each chat gets the
 // one it picked.
 func Outbox(ctx context.Context, q Q, teamID *int64, moderators bool, msg Msg) error {
+	return OutboxPhoto(ctx, q, teamID, moderators, "", msg)
+}
+
+// OutboxPhoto is Outbox with a photo (a Telegram file id of the media bot):
+// the text goes as its caption.
+func OutboxPhoto(ctx context.Context, q Q, teamID *int64, moderators bool, photo string, msg Msg) error {
 	enc := func(rows [][]Button) []byte {
 		if rows == nil {
 			rows = [][]Button{}
@@ -41,8 +47,8 @@ func Outbox(ctx context.Context, q Q, teamID *int64, moderators bool, msg Msg) e
 	}
 	uz, uzRows := msg(botlang.UZ)
 	ru, ruRows := msg(botlang.RU)
-	_, err := q.ExecContext(ctx, `INSERT INTO media_outbox (team_id, to_moderators, text, buttons, text_ru, buttons_ru) VALUES ($1,$2,$3,$4,$5,$6)`,
-		teamID, moderators, uz, enc(uzRows), ru, enc(ruRows))
+	_, err := q.ExecContext(ctx, `INSERT INTO media_outbox (team_id, to_moderators, text, buttons, text_ru, buttons_ru, photo) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		teamID, moderators, uz, enc(uzRows), ru, enc(ruRows), photo)
 	return err
 }
 
@@ -66,7 +72,9 @@ func deadline(due, at string) time.Time {
 }
 
 // Submit stores the post link of a task. With «moderator tasdig‘i» off a link
-// whose account is not wrong is approved at once. It returns the task after.
+// whose account is not wrong is approved at once. A Stories task takes only a
+// story link: it waits for the screenshot (status story), see SubmitShot. It
+// returns the task after.
 func Submit(ctx context.Context, q Q, taskID int64, text, by string, now time.Time) (*Task, error) {
 	t, err := GetTask(ctx, q, taskID, now)
 	if err != nil {
@@ -84,6 +92,9 @@ func Submit(ctx context.Context, q Q, taskID int64, text, by string, now time.Ti
 	if !ok {
 		return t, ErrNoLink
 	}
+	if t.Story && checks.Kind != "story" {
+		return t, ErrNotStory
+	}
 	s, err := LoadSettings(ctx, q)
 	if err != nil {
 		return nil, err
@@ -98,6 +109,16 @@ func Submit(ctx context.Context, q Q, taskID int64, text, by string, now time.Ti
 		status = "done"
 	}
 	cj, _ := json.Marshal(checks)
+	if t.Story {
+		// the story is up: the screenshot comes StoryWait later
+		if _, err := q.ExecContext(ctx, `UPDATE media_tasks SET status='story', link=$2, checks=$3, submitted_at=$4, submitted_by=$5, comment='',
+			story_at=$4, shot_url='', shot_file='', shot_at=NULL, shot_asked_at=NULL, reviewed_at=NULL, reviewed_by=NULL, updated_at=now() WHERE id=$1`,
+			taskID, link, cj, now, by); err != nil {
+			return nil, err
+		}
+		Event(ctx, q, t.PlanID, &t.ID, "submitted", by, fmt.Sprintf("%s «%s» stories havolasini yubordi", t.TeamName, t.Label))
+		return GetTask(ctx, q, taskID, now)
+	}
 	if _, err := q.ExecContext(ctx, `UPDATE media_tasks SET status=$2, link=$3, checks=$4, submitted_at=$5, submitted_by=$6, comment='',
 		reviewed_at = CASE WHEN $2 = 'done' THEN $5::timestamptz END, reviewed_by = NULL, updated_at=now() WHERE id=$1`,
 		taskID, status, link, cj, now, by); err != nil {
@@ -171,6 +192,13 @@ func Return(ctx context.Context, q Q, taskID int64, userID *int64, actor, commen
 		return nil, err
 	}
 	_ = Outbox(ctx, q, &t.TeamID, false, func(l string) (string, [][]Button) {
+		if t.Story {
+			rows := [][]Button{{{Text: botlang.T(l, "🔗 Stories havolasini qayta yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}}}
+			if t.StoryAt != nil {
+				rows = append(rows, []Button{{Text: botlang.T(l, "📸 Skrinshotni qayta yuborish"), Data: fmt.Sprintf("QG:%d", t.ID)}})
+			}
+			return botlang.F(l, "↩️ <b>Qaytarildi:</b> %s\n\nModerator izohi: «%s».\nTuzating: yangi stories joylasangiz — havolasini, faqat skrinshot kerak bo‘lsa — skrinshotni qayta yuboring.", Esc(t.Label), Esc(comment)), rows
+		}
 		return botlang.F(l, "↩️ <b>Qaytarildi:</b> %s\n\nModerator izohi: «%s».\nPostni tuzatib, havolani qayta yuboring.", Esc(t.Label), Esc(comment)),
 			[][]Button{{{Text: botlang.T(l, "🔗 Havolani qayta yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}}}
 	})
@@ -258,6 +286,10 @@ func checksLines(l string, t *Task) string {
 
 // ReceivedText answers the manager after a link.
 func ReceivedText(l string, t *Task) string {
+	if t.Status == "story" && t.ShotDue != nil {
+		return botlang.F(l, "✅ <b>Stories qabul qilindi:</b> %s\n\n%s\n\n📸 <b>%s</b> dan keyin (18 soat o‘tgach) shu stories skrinshotini yuboring — vaqti kelganda eslataman.",
+			Esc(t.Label), checksLines(l, t), ClockAt(*t.ShotDue))
+	}
 	if t.Status == "done" {
 		return botlang.F(l, "🎉 <b>Qabul qilindi va tasdiqlandi:</b> %s\n\n%s", Esc(t.Label), checksLines(l, t))
 	}
@@ -266,8 +298,17 @@ func ReceivedText(l string, t *Task) string {
 
 // ReviewText is the card a moderator gets for a new link.
 func ReviewText(l string, t *Task) string {
-	return botlang.F(l, "🆕 <b>Tekshiruv: %s · Guruh %s</b>\n%s (%s)\n\n%s\n%s", Esc(t.TeamName), Esc(t.GroupCode), Esc(t.Label),
+	s := botlang.F(l, "🆕 <b>Tekshiruv: %s · Guruh %s</b>\n%s (%s)\n\n%s\n%s", Esc(t.TeamName), Esc(t.GroupCode), Esc(t.Label),
 		ShortDay(t.DueDate), Esc(t.Link), checksLines(l, t))
+	if t.Story && t.StoryAt != nil {
+		s += botlang.F(l, "\n📱 Stories joylangan: %s", ClockAt(*t.StoryAt))
+		if t.ShotAt != nil {
+			s += botlang.F(l, "\n📸 Skrinshot: %s", ClockAt(*t.ShotAt))
+		} else {
+			s += botlang.T(l, "\n📸 Skrinshot hali yuborilmagan")
+		}
+	}
+	return s
 }
 
 func ReviewButtons(l string, t *Task) [][]Button {
@@ -293,11 +334,16 @@ func ReminderText(l string, t *Task, s Settings, kind string) string {
 	if t.WithBloggers {
 		b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
 	}
+	if t.Story {
+		b.WriteString(storyLine(l))
+	}
 	if t.Status == "returned" && t.Comment != "" {
 		b.WriteString(botlang.F(l, "Moderator izohi: «%s»\n", Esc(t.Comment)))
 	}
 	if kind == "evening" {
 		b.WriteString(botlang.F(l, "Muddat: %s, %s.", ShortDay(t.DueDate), s.DeadlineTime))
+	} else if t.Story {
+		b.WriteString(botlang.F(l, "\nStories chiqqach, stories havolasini shu yerga yuboring. Muddat: bugun %s.", s.DeadlineTime))
 	} else {
 		b.WriteString(botlang.F(l, "\nPost Instagram’da chiqqach, havolasini shu yerga yuboring. Muddat: bugun %s.", s.DeadlineTime))
 	}
@@ -321,8 +367,8 @@ func Reminder(t *Task, s Settings, kind string) Msg {
 	return func(l string) (string, [][]Button) { return ReminderText(l, t, s, kind), ReminderButtons(l, t, kind) }
 }
 
-var stateIcon = map[string]string{"done": "✅", "review": "🟡", "returned": "↩️", "overdue": "⚠️", "today": "⏰", "upcoming": "⬜"}
-var stateNote = map[string]string{"review": " — tekshiruvda", "returned": " — qaytarildi, qayta yuboring", "overdue": " — muddat o‘tdi", "today": " — bugun"}
+var stateIcon = map[string]string{"done": "✅", "review": "🟡", "story": "📸", "returned": "↩️", "overdue": "⚠️", "today": "⏰", "upcoming": "⬜"}
+var stateNote = map[string]string{"review": " — tekshiruvda", "story": " — stories joylandi, skrinshot kutilmoqda", "returned": " — qaytarildi, qayta yuboring", "overdue": " — muddat o‘tdi", "today": " — bugun"}
 
 // PlanText is the manager's /reja.
 func PlanText(l, teamName, groupCode, finalDate string, tasks []*Task) string {
