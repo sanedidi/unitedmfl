@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/sanedidi/unitedmfl/backend/internal/social"
 	"net/http"
 	"time"
 
@@ -267,6 +269,36 @@ func (s *Server) dashboardIntegrations(ctx context.Context) []integration {
 			case lastErr != "":
 				it.State, it.Detail = "warn", lastErr
 			}
+		}
+		out = append(out, it)
+	}
+
+	// Ijtimoiy tarmoqlar: connected accounts and posts that did not come out
+	for _, p := range social.Platforms {
+		a, err := s.socialAccount(ctx, p)
+		if err != nil || !a.Connected {
+			continue
+		}
+		it := integration{Key: "social_" + p, Name: platformName[p] + " (postlar)", State: "ok", Detail: a.Username}
+		if a.Username != "" && p != social.YouTube {
+			it.Detail = "@" + a.Username
+		} else if a.DisplayName != "" {
+			it.Detail = a.DisplayName
+		}
+		var failed int
+		_ = s.DB.QueryRowContext(ctx, `SELECT count(*) FROM social_targets WHERE platform = $1 AND state = 'failed'
+			AND updated_at > now() - interval '7 days'`, p).Scan(&failed)
+		switch {
+		case a.Problem == "token_invalid":
+			it.State, it.Detail = "error", "Qayta ulash kerak"
+		case failed > 0:
+			it.State, it.Detail = "warn", fmt.Sprintf("%d ta post chiqmadi", failed)
+		case a.RefreshExpires != nil && time.Until(*a.RefreshExpires) < 14*24*time.Hour:
+			it.State, it.Detail, it.At = "warn", "Token muddati tugayapti", a.RefreshExpires
+		case a.ExpiresAt != nil && p == social.Instagram && time.Until(*a.ExpiresAt) < 7*24*time.Hour:
+			it.State, it.Detail, it.At = "warn", "Token muddati tugayapti", a.ExpiresAt
+		case a.private():
+			it.State, it.Detail = "warn", "Audit kutilmoqda — postlar shaxsiy"
 		}
 		out = append(out, it)
 	}

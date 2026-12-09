@@ -169,7 +169,7 @@ export type Page<T> = { items: T[]; total: number };
  * Uploads one file with upload progress (fetch has none). `onSent` fires once
  * the bytes are on the server — from then on the server is processing.
  */
-export function uploadWithProgress<T>(path: string, file: File, onProgress: (share: number) => void, onSent?: () => void, signal?: AbortSignal): Promise<T> {
+export function uploadWithProgress<T>(path: string, file: File, onProgress: (share: number) => void, onSent?: () => void, signal?: AbortSignal, fields?: Record<string, string>): Promise<T> {
   const send = () => new Promise<{ status: number; text: string }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${BASE}${path}`);
@@ -186,6 +186,7 @@ export function uploadWithProgress<T>(path: string, file: File, onProgress: (sha
       signal.addEventListener("abort", () => xhr.abort(), { once: true });
     }
     const fd = new FormData();
+    for (const [k, v] of Object.entries(fields || {})) fd.append(k, v); // before the file: the server streams it
     fd.append("file", file);
     xhr.send(fd);
   });

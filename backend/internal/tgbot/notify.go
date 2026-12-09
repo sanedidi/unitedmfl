@@ -81,3 +81,39 @@ func notifyScreen(ctx context.Context, d *matchDetail, half int, kind string, no
 	}
 	return "", nil
 }
+
+// NotifyStaff sends text to every linked admin user whose role has perm
+// (Ijtimoiy tarmoqlar: a post did not come out, an account needs reconnecting).
+func (b *Bot) NotifyStaff(ctx context.Context, perm, text string) {
+	if b.mode != ModeLive || b.db == nil {
+		return
+	}
+	nctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	rows, err := b.db.QueryContext(nctx, `SELECT DISTINCT l.chat_id, u.role FROM telegram_links l
+		JOIN users u ON u.id = l.user_id WHERE u.status = 'active' AND u.phone IS NOT NULL AND u.phone = l.phone`)
+	if err != nil {
+		slog.Warn("telegram staff notice", "err", err)
+		return
+	}
+	type target struct {
+		chat int64
+		role string
+	}
+	var list []target
+	for rows.Next() {
+		var t target
+		if rows.Scan(&t.chat, &t.role) == nil {
+			list = append(list, t)
+		}
+	}
+	rows.Close()
+	for _, t := range list {
+		if b.roles != nil && !b.roles.Can(nctx, t.role, perm) {
+			continue
+		}
+		if _, err := b.tg.send(nctx, t.chat, html.EscapeString(text), nil); err != nil {
+			slog.Warn("telegram staff notice: send", "chat", t.chat, "err", err)
+		}
+	}
+}

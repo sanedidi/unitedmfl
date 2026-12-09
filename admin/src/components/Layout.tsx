@@ -32,6 +32,7 @@ export const NAV: { group?: string; items: Item[] }[] = [
     { to: "/staff", label: tx("Liga jamoasi"), icon: <I.users />, perm: "staff" },
     { to: "/instagram", label: "Instagram", icon: <I.camera />, perm: "instagram" },
     { to: "/media", label: tx("Media reja"), icon: <I.calendar />, perm: "media" },
+    { to: "/social", label: tx("Ijtimoiy tarmoqlar"), icon: <I.swap />, perm: "social" },
   ] },
   { group: tx("Do‘kon va aloqa"), items: [
     { to: "/tickets", label: tx("Chiptalar"), icon: <I.ticket />, perm: "tickets" },

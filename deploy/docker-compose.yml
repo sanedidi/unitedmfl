@@ -68,6 +68,18 @@ services:
       # team self-registration site: its public address (links shown in the admin)
       REGISTER_PUBLIC_URL: ${REGISTER_PUBLIC_URL:-}
       SITE_URL: ${PUBLIC_BASE_URL:-}
+      # Ijtimoiy tarmoqlar (admin → Ijtimoiy tarmoqlar): app keys of the league's
+      # Meta / Google / TikTok developer apps; empty = that platform cannot be connected.
+      # OAuth comes back to ADMIN_PUBLIC_URL; Instagram and TikTok download the
+      # files from SOCIAL_MEDIA_URL (default PUBLIC_BASE_URL). Both must be https.
+      ADMIN_PUBLIC_URL: ${ADMIN_PUBLIC_URL:-}
+      SOCIAL_MEDIA_URL: ${SOCIAL_MEDIA_URL:-}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
       # SMS codes for the registration site (notify.eskiz.uz); empty = no phone verification
       ESKIZ_EMAIL: ${ESKIZ_EMAIL:-}
       ESKIZ_PASSWORD: ${ESKIZ_PASSWORD:-}

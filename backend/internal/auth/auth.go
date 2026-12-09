@@ -68,6 +68,9 @@ const (
 	PermWildberries = "wildberries"
 	// Media reja: team Instagram plans; editing = creating plans and approving posts
 	PermMedia = "media"
+	// Ijtimoiy tarmoqlar: posts to the league's Instagram, YouTube and TikTok
+	// (connecting the accounts is for administrators only)
+	PermSocial = "social"
 )
 
 // Actions a role may have on a page. A bare page key ("news") means view.
@@ -129,6 +132,7 @@ var Catalog = []PageGroup{
 		{PermStaff, "Liga jamoasi", "«Jamoamiz» sahifasi: guruhlar va xodimlar", aVCED},
 		{PermInstagram, "Instagram", "Ulash, postlarni yashirish", aVE},
 		{PermMedia, "Media reja", "Jamoalar Instagram rejasi, postlarni tekshirish", aVE},
+		{PermSocial, "Ijtimoiy tarmoqlar", "Instagram, YouTube, TikTok’ga post", aVCED},
 	}},
 	{"Do‘kon va aloqa", []Page{
 		{PermTickets, "Chiptalar", "Sotuv, buyurtmalar, qaytarish", aVCE},

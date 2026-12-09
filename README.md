@@ -181,6 +181,22 @@ cd register && npm ci && API_URL=http://localhost:8080 npm run dev         # :51
 
 Тест синхронизации (нужен Postgres): `TEST_DATABASE_URL=postgres://… go test -mod=vendor -run Instagram ./internal/api/`.
 
+## Ijtimoiy tarmoqlar (автопостинг в Instagram, YouTube, TikTok)
+
+Админка → «Ijtimoiy tarmoqlar»: один пост сразу в три сети, формат выбирается для каждой платформы (Instagram — Reels / Post / Stories / Karusel, YouTube — Shorts / Video, TikTok — Video / Foto). Есть отложенная публикация, свой текст для каждой сети, привязка к матчу и команде, история со статусами и повторами. Дизайн — Figma, страница «United MFL — Admin · Ijtimoiy tarmoqlar (avto-post)».
+
+**Как устроено.** Файлы поста хранятся в `UPLOAD_DIR/social` и раздаются публично по `/uploads/social/…`: Instagram (и TikTok для фото) скачивает их сам. YouTube и видео TikTok сервер загружает сам (YouTube — resumable upload, TikTok — FILE_UPLOAD кусками по 10 МБ). Фоновый воркер (по одному на платформу) публикует запланированные посты. Временные ошибки повторяются через 1, 5 и 15 минут, потом статус «Xato» и сообщение в Telegram (бот Live-пульта, пользователям с правом `social`). Отозванный токен отмечает аккаунт «Qayta ulash kerak». Токены хранятся зашифрованными (AES-GCM, ключ из `AI_MASTER_KEY`). Через 30 дней после публикации файлы удаляются. Код: `backend/internal/social/` (клиенты платформ), `backend/internal/api/social*.go`, админка — `admin/src/pages/social/`.
+
+**Права.** Страница — новое право «Ijtimoiy tarmoqlar» в «Rollar va huquqlar» (по умолчанию только у администратора). Подключать и отключать аккаунты и ставить «Audit o‘tdi» может только роль администратора.
+
+**Настройка (.env, см. `deploy/.env.example`).** `ADMIN_PUBLIC_URL` (https-адрес админки, сюда возвращается OAuth), `SOCIAL_MEDIA_URL` (https-адрес, с которого платформы скачивают файлы; по умолчанию `PUBLIC_BASE_URL`), ключи приложений `INSTAGRAM_APP_ID/SECRET`, `GOOGLE_CLIENT_ID/SECRET`, `TIKTOK_CLIENT_KEY/SECRET`. Redirect URI для кабинетов разработчика: `<ADMIN_PUBLIC_URL>/api/v1/social/oauth/<instagram|youtube|tiktok>/callback` — они же показаны на странице «Akkauntlar».
+1. **Instagram** — приложение Meta → Instagram API → «API setup with Instagram login», разрешения `instagram_business_basic`, `instagram_business_content_publish`, redirect URI. Аккаунт лиги — профессиональный. Если лента Instagram (страница Media) уже подключена токеном с правом публикации, можно нажать «Lenta akkauntidan».
+2. **YouTube** — Google Cloud → включить YouTube Data API v3 → OAuth-клиент «Web application» с redirect URI. Экран согласия перевести в «In production» (в режиме Testing refresh-токен живёт 7 дней). Пока проект не прошёл аудит YouTube API (форма «YouTube API Services — Audit and Quota Extension»), видео, загруженные через API, остаются приватными. Квота по умолчанию — 100 загрузок в день.
+3. **TikTok** — TikTok for Developers → приложение с Login Kit и Content Posting API (Direct Post), scopes `user.info.basic`, `video.publish`, `video.upload`, redirect URI. Для фото-постов подтвердить домен `SOCIAL_MEDIA_URL` (URL properties). Пока приложение не прошло аудит, посты выходят «Только я», не больше 5 аккаунтов за сутки, и аккаунт лиги на момент публикации должен быть закрытым.
+4. Админка → «Ijtimoiy tarmoqlar» → «Akkauntlar» → «Ulash» у каждой сети. После аудита YouTube / TikTok включить «Audit o‘tdi» — посты пойдут публично.
+
+Тест (нужен Postgres, платформы подменяются фейковым сервером): `TEST_DATABASE_URL=postgres://… go test -mod=vendor -run TestSocial ./internal/api/`. Для ручной проверки без реальных сетей можно указать `SOCIAL_API_URL` — один адрес вместо всех API платформ.
+
 ## Языки (узбекский и русский)
 
 Весь интерфейс — сайт, админка и сайт регистрации команд — работает на узбекском (по умолчанию) и русском.

@@ -62,6 +62,16 @@ type Config struct {
 	FaceServiceURL      string // face comparison service (in Uzbekistan); empty = controllers compare photos by eye
 	TestPayments        bool   // "test" provider (instant payment) — never in production
 	SecretsKey          []byte // encrypts tokens stored in the database (Telegram stickers); AI_MASTER_KEY, else JWT_SECRET
+	// Ijtimoiy tarmoqlar: posting to the league's Instagram, YouTube and TikTok
+	AdminURL           string // public origin of the admin (OAuth callbacks come back here); empty = connecting is off
+	SocialMediaURL     string // public https origin that serves /uploads/social/… to Instagram and TikTok; default SITE_URL
+	InstagramAppID     string // Meta app → Instagram API with Instagram Login
+	InstagramAppSecret string
+	GoogleClientID     string // Google Cloud → OAuth client (YouTube Data API v3)
+	GoogleClientSecret string
+	TikTokClientKey    string // TikTok for Developers → Login Kit + Content Posting API
+	TikTokClientSecret string
+	SocialAPIURL       string // one base URL for every platform API (tests, local runs); empty = the real hosts
 }
 
 func env(key, def string) string {
@@ -133,6 +143,15 @@ func Load() (*Config, error) {
 		ClickMerchantUserID: env("CLICK_MERCHANT_USER_ID", ""),
 		FaceServiceURL:      strings.TrimRight(env("FACE_SERVICE_URL", ""), "/"),
 		TestPayments:        env("TEST_PAYMENTS", "") == "1",
+		AdminURL:            strings.TrimRight(env("ADMIN_PUBLIC_URL", ""), "/"),
+		SocialMediaURL:      strings.TrimRight(env("SOCIAL_MEDIA_URL", ""), "/"),
+		InstagramAppID:      env("INSTAGRAM_APP_ID", ""),
+		InstagramAppSecret:  env("INSTAGRAM_APP_SECRET", ""),
+		GoogleClientID:      env("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret:  env("GOOGLE_CLIENT_SECRET", ""),
+		TikTokClientKey:     env("TIKTOK_CLIENT_KEY", ""),
+		TikTokClientSecret:  env("TIKTOK_CLIENT_SECRET", ""),
+		SocialAPIURL:        strings.TrimRight(env("SOCIAL_API_URL", ""), "/"),
 		SMSCodeText:         env("SMS_CODE_TEXT", "United MFL: jamoa arizasi uchun tasdiqlash kodi %s"),
 	}
 	for _, o := range strings.Split(env("CORS_ORIGINS", "*"), ",") {
@@ -148,6 +167,9 @@ func Load() (*Config, error) {
 	}
 	if c.Env == "production" {
 		c.TestPayments = false
+	}
+	if c.SocialMediaURL == "" {
+		c.SocialMediaURL = c.SiteURL
 	}
 	c.SecretsKey = []byte(env("AI_MASTER_KEY", ""))
 	if len(c.SecretsKey) < 16 {

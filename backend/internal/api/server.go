@@ -18,6 +18,7 @@ import (
 	"github.com/sanedidi/unitedmfl/backend/internal/httpx"
 	"github.com/sanedidi/unitedmfl/backend/internal/live"
 	"github.com/sanedidi/unitedmfl/backend/internal/sms"
+	"github.com/sanedidi/unitedmfl/backend/internal/social"
 )
 
 // Server holds dependencies.
@@ -37,8 +38,13 @@ type Server struct {
 	kit            *kitWorker
 	stk            *stickerSvc // Telegram stickers from team logos
 	wb             *wbSvc      // Wildberries store
+	soc            *socialSvc  // Ijtimoiy tarmoqlar: Instagram, YouTube, TikTok
 	leagueMu       sync.Mutex  // one league kit pass at a time
 	sys            sysState    // dashboard «Server holati» (dashboard_system.go)
+
+	// StaffNotice sends a Telegram message to the linked admin users whose role
+	// has perm (set by main when the Live-pult bot runs); nil = no messages
+	StaffNotice func(ctx context.Context, perm, text string)
 
 	// match rules (match_rules.go): Live-pult signals, each sent once
 	OnSignal func(MatchSignal)
@@ -60,14 +66,16 @@ type Server struct {
 func New(db *sql.DB, cfg *config.Config) *Server {
 	return &Server{
 		DB: db, Cfg: cfg,
-		Tokens:         auth.NewIssuer(cfg.JWTSecret, cfg.AccessTTL),
-		Roles:          auth.NewRoles(db),
-		Hub:            live.NewHub(),
-		web:            newWebNotifier(cfg.WebRevalidateURL, cfg.RevalidateSecret),
-		loginLimiter:   httpx.NewRateLimiter(10, 10*time.Minute),
-		kit:            &kitWorker{wake: make(chan struct{}, 1), running: map[string]context.CancelFunc{}},
-		stk:            newStickerSvc(stickerSecret(cfg)),
-		wb:             newWBSvc(stickerSecret(cfg), cfg.WBAPIURL),
+		Tokens:       auth.NewIssuer(cfg.JWTSecret, cfg.AccessTTL),
+		Roles:        auth.NewRoles(db),
+		Hub:          live.NewHub(),
+		web:          newWebNotifier(cfg.WebRevalidateURL, cfg.RevalidateSecret),
+		loginLimiter: httpx.NewRateLimiter(10, 10*time.Minute),
+		kit:          &kitWorker{wake: make(chan struct{}, 1), running: map[string]context.CancelFunc{}},
+		stk:          newStickerSvc(stickerSecret(cfg)),
+		wb:           newWBSvc(stickerSecret(cfg), cfg.WBAPIURL),
+		soc: newSocialSvc(stickerSecret(cfg), social.Creds{IGAppID: cfg.InstagramAppID, IGAppSecret: cfg.InstagramAppSecret,
+			GoogleID: cfg.GoogleClientID, GoogleSecret: cfg.GoogleClientSecret, TikTokKey: cfg.TikTokClientKey, TikTokSecret: cfg.TikTokClientSecret}, cfg.SocialAPIURL),
 		contactLimiter: httpx.NewRateLimiter(5, 10*time.Minute),
 		viewLimiter:    httpx.NewRateLimiter(1, 30*time.Minute), // one view per IP per article per 30 min
 		trackLimiter:   httpx.NewRateLimiter(300, 10*time.Minute),
@@ -100,6 +108,7 @@ func (s *Server) Routes() http.Handler {
 	_ = os.MkdirAll(s.imagesDir(), 0o755)
 	_ = os.MkdirAll(s.protocolsDir(), 0o750)
 	_ = os.MkdirAll(s.videosDir(), 0o755)
+	_ = os.MkdirAll(s.socialDir(), 0o755)
 
 	r := chi.NewRouter()
 	r.Use(httpx.Recover, httpx.Logger, httpx.SecurityHeaders, httpx.CORS(s.Cfg.CORSOrigins), httpx.Localize)
@@ -107,6 +116,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/healthz", s.health)
 	r.Handle("/uploads/images/*", http.StripPrefix("/uploads/images/", noDirListing(http.FileServer(http.Dir(s.imagesDir())))))
 	r.Handle(videoURLPrefix+"*", s.serveVideos())
+	r.Handle(socialURLPrefix+"*", s.serveSocial()) // Instagram and TikTok download post files from here
 
 	r.Route("/api/v1", func(r chi.Router) {
 		// ---------- public site ----------
@@ -132,6 +142,8 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/partners", s.publicPartners)
 		r.Get("/staff", s.publicStaff) // «Jamoamiz» page
 		r.Get("/instagram", s.publicInstagram)
+		r.Get("/social/oauth/{platform}/callback", s.socialCallback) // Ijtimoiy tarmoqlar: OAuth comes back here
+		r.Get("/matches/{id}/social", s.publicMatchSocial)
 		r.Get("/products", s.publicProducts)
 		r.Get("/products/{slug}", s.publicProduct)
 		r.Get("/sitemap", s.publicSitemap)
@@ -250,6 +262,7 @@ func (s *Server) Routes() http.Handler {
 			s.mountStaff(r)    // Liga jamoasi
 			s.mountStickers(r) // Telegram stickers from team logos
 			s.mountMedia(r)    // Media reja: team Instagram plans
+			s.mountSocial(r)   // Ijtimoiy tarmoqlar: posts to Instagram, YouTube, TikTok
 			s.mountCRUD(r, auth.PermVideos, "/videos", videosRes)
 			r.With(s.canAny(auth.Key(auth.PermVideos, auth.ActCreate), edit(auth.PermVideos))).Post("/video-uploads", s.uploadVideo)
 			r.Group(func(r chi.Router) {

@@ -77,6 +77,7 @@ func run() error {
 		// Secret cards and the red ball: the bot tells operators what to do
 		server.OnSignal = func(sig api.MatchSignal) { bot.Notify(ctx, sig.MatchID, sig.Half, sig.Kind) }
 		server.SetBot("live", bot)
+		server.StaffNotice = bot.NotifyStaff
 		go bot.Run(ctx)
 	} else {
 		slog.Info("telegram bot disabled: TELEGRAM_BOT_TOKEN is empty")
@@ -97,6 +98,10 @@ func run() error {
 	} else {
 		slog.Info("media bot disabled: TELEGRAM_MEDIA_BOT_TOKEN is empty")
 	}
+
+	// Ijtimoiy tarmoqlar: scheduled posts to Instagram, YouTube, TikTok (no-op until accounts are connected)
+	// started after StaffNotice is set
+	server.StartSocialWorker(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
