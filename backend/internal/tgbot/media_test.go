@@ -222,6 +222,23 @@ func TestMediaBot(t *testing.T) {
 		t.Fatalf("reminder repeated: %v", texts)
 	}
 
+	// --- «👀 Ko‘rdik»: the card shows who saw it, the button goes, the feed gets a line ---
+	if !has(kbs, fmt.Sprintf("QY:%d:morning", click)) {
+		t.Fatalf("no seen button: %v", kbs)
+	}
+	texts, kbs = sentTo(cb(mgrTG, mgrChat, fmt.Sprintf("QY:%d:morning", click)), mgrChat)
+	if len(texts) != 1 || !has(texts, "Ko‘rildi</b> — ") || !has(texts, "Bugun: <b>Homiy post (CLICK)</b>") || has(kbs, "QY:") || !has(kbs, "QL:"+fmt.Sprint(click)) {
+		t.Fatalf("seen: %v %v", texts, kbs)
+	}
+	var seen int
+	_ = conn.QueryRowContext(ctx, `SELECT count(*) FROM media_task_events WHERE task_id = $1 AND kind = 'seen'`, click).Scan(&seen)
+	cb(mgrTG, mgrChat, fmt.Sprintf("QY:%d:morning", click)) // pressed twice: one line in the feed
+	var seen2 int
+	_ = conn.QueryRowContext(ctx, `SELECT count(*) FROM media_task_events WHERE task_id = $1 AND kind = 'seen'`, click).Scan(&seen2)
+	if seen != 1 || seen2 != 1 {
+		t.Fatalf("seen events: %d %d", seen, seen2)
+	}
+
 	// --- the manager presses «Joyladim» and sends the link ---
 	cb(mgrTG, mgrChat, fmt.Sprintf("QL:%d", click))
 	texts, _ = sentTo(msg(mgrTG, mgrChat, "salom", nil), mgrChat)

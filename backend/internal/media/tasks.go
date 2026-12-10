@@ -353,13 +353,61 @@ func ReminderText(l string, t *Task, s Settings, kind string) string {
 func ReminderButtons(l string, t *Task, kind string) [][]Button {
 	send := Button{Text: botlang.T(l, "✅ Joyladim — havola yuborish"), Data: fmt.Sprintf("QL:%d", t.ID)}
 	brief := Button{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}
+	seen := []Button{SeenButton(l, t.ID, kind)}
 	if kind == "overdue" {
-		return [][]Button{{send}, {{Text: botlang.T(l, "❌ Qila olmaymiz"), Data: fmt.Sprintf("QN:%d", t.ID)}}}
+		return [][]Button{seen, {send}, {{Text: botlang.T(l, "❌ Qila olmaymiz"), Data: fmt.Sprintf("QN:%d", t.ID)}}}
 	}
 	if kind == "evening" {
-		return [][]Button{{brief}}
+		return [][]Button{seen, {brief}}
 	}
-	return [][]Button{{send}, {{Text: botlang.T(l, "⏰ Kechikadi"), Data: fmt.Sprintf("QK:%d", t.ID)}, brief}}
+	return [][]Button{seen, {send}, {{Text: botlang.T(l, "⏰ Kechikadi"), Data: fmt.Sprintf("QK:%d", t.ID)}, brief}}
+}
+
+// SeenKinds are the notifications the team confirms with «👀 Ko‘rdik», with
+// the words the activity feed uses for them.
+var SeenKinds = map[string]string{
+	"evening": "kechki eslatma",
+	"morning": "ertalabki eslatma",
+	"overdue": "muddat o‘tgani haqida eslatma",
+	"new":     "yangi topshiriq",
+}
+
+// SeenButton is «👀 Ko‘rdik» — the team confirms it saw this notification.
+func SeenButton(l string, taskID int64, kind string) Button {
+	return Button{Text: botlang.T(l, "👀 Ko‘rdik"), Data: fmt.Sprintf("QY:%d:%s", taskID, kind)}
+}
+
+// WithoutSeen drops the «👀 Ko‘rdik» button (once it was pressed).
+func WithoutSeen(rows [][]Button) [][]Button {
+	out := [][]Button{}
+	for _, r := range rows {
+		row := []Button{}
+		for _, x := range r {
+			if !strings.HasPrefix(x.Data, "QY:") {
+				row = append(row, x)
+			}
+		}
+		if len(row) > 0 {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// MarkSeen records that a team manager saw a notification; first is false when
+// this account had already confirmed it.
+func MarkSeen(ctx context.Context, q Q, t *Task, kind string, tgUserID int64, name string) (first bool, err error) {
+	res, err := q.ExecContext(ctx, `INSERT INTO media_task_seen (task_id, kind, tg_user_id, name) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (task_id, kind, tg_user_id) DO NOTHING`, t.ID, kind, tgUserID, name)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return false, nil
+	}
+	Event(ctx, q, t.PlanID, &t.ID, "seen", name, fmt.Sprintf("👀 Jamoa ko‘rdi (%s): %s — «%s»", SeenKinds[kind], t.TeamName, t.Label))
+	return true, nil
 }
 
 // Reminder is a reminder as an outbox message.

@@ -704,6 +704,35 @@ func (b *Bot) onMediaCallback(ctx context.Context, q *tgCallback) {
 		return
 	}
 	switch parts[0] {
+	case "QY": // «👀 Ko‘rdik»: the team saw the notification
+		kind := ""
+		if len(parts) > 2 {
+			kind = parts[2]
+		}
+		if _, ok := media.SeenKinds[kind]; !ok {
+			answer("Noma’lum tugma", false)
+			return
+		}
+		by := managerName(&q.From)
+		if _, err := media.MarkSeen(ctx, b.db, t, kind, q.From.ID, by); err != nil {
+			slog.Error("media: seen", "err", err)
+			answer("Ichki xato", true)
+			return
+		}
+		answer("👀 Rahmat! Ko‘rganingiz belgilandi", false)
+		l := langOf(ctx)
+		var text string
+		var rows [][]media.Button
+		if kind == "new" {
+			text, rows = media.NewTaskText(l, t), media.NewTaskButtons(l, t, now)
+		} else {
+			settings, _ := media.LoadSettings(ctx, b.db)
+			text, rows = media.ReminderText(l, t, settings, kind), media.ReminderButtons(l, t, kind)
+		}
+		text += trf(ctx, "\n\n👀 <b>Ko‘rildi</b> — %s, %s", media.Esc(by), media.ClockAt(now))
+		if err := b.tg.edit(ctx, chatID, q.Message.MessageID, text, keyboardOf(media.WithoutSeen(rows))); err != nil && !isNotModified(err) {
+			slog.Warn("media: seen edit", "err", err)
+		}
 	case "QL":
 		if t.Status == "done" {
 			answer("Bu topshiriq allaqachon tasdiqlangan ✅", true)

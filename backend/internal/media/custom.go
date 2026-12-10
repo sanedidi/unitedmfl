@@ -98,23 +98,35 @@ func AddTasks(ctx context.Context, q Q, planID int64, teams []int64, in TaskInpu
 func notifyNew(ctx context.Context, q Q, t *Task, now time.Time) {
 	team := t.TeamID
 	_ = Outbox(ctx, q, &team, false, func(l string) (string, [][]Button) {
-		var b strings.Builder
-		b.WriteString(botlang.F(l, "🆕 <b>Yangi topshiriq:</b> %s\nSana: %s\n", Esc(t.Label), HumanDayIn(l, t.DueDate)))
-		if t.Description != "" {
-			b.WriteString("\n" + Esc(t.Description) + "\n")
-		}
-		if t.WithBloggers {
-			b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
-		}
-		if t.Story {
-			b.WriteString(storyLine(l))
-		}
-		rows := [][]Button{{{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}, {Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
-		if t.DueDate <= Today(now) {
-			rows = ReminderButtons(l, t, "morning")
-		}
-		return b.String(), rows
+		return NewTaskText(l, t), NewTaskButtons(l, t, now)
 	})
+}
+
+// NewTaskText is the manager's note about a task added by hand.
+func NewTaskText(l string, t *Task) string {
+	var b strings.Builder
+	b.WriteString(botlang.F(l, "🆕 <b>Yangi topshiriq:</b> %s\nSana: %s\n", Esc(t.Label), HumanDayIn(l, t.DueDate)))
+	if t.Description != "" {
+		b.WriteString("\n" + Esc(t.Description) + "\n")
+	}
+	if t.WithBloggers {
+		b.WriteString(botlang.T(l, "Blogerlar bilan.\n"))
+	}
+	if t.Story {
+		b.WriteString(storyLine(l))
+	}
+	return b.String()
+}
+
+// NewTaskButtons are the buttons of NewTaskText: «Ko‘rdik» first, then the
+// morning reminder's buttons when the task is due today or earlier.
+func NewTaskButtons(l string, t *Task, now time.Time) [][]Button {
+	seen := []Button{SeenButton(l, t.ID, "new")}
+	if t.DueDate <= Today(now) {
+		rows := WithoutSeen(ReminderButtons(l, t, "morning"))
+		return append([][]Button{seen}, rows...)
+	}
+	return [][]Button{seen, {{Text: botlang.T(l, "📄 Brief"), Data: fmt.Sprintf("QB:%d", t.ID)}, {Text: botlang.T(l, "📋 Mening rejam"), Data: "QP"}}}
 }
 
 // UpdateTask changes the fields of a task. A template task remembers which
