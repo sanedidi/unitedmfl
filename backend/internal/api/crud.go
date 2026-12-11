@@ -554,7 +554,9 @@ var matchesRes = &resource{table: "matches", entity: "match", touch: true, order
 		"banner_url": txt(500), "video_url": txt(500), "notes": txt(2000), "published": boolean, "show_in_hero": boolean,
 		"photographer": txt(120),
 		// rules: half length, Secret card minute (0 = off), red ball minutes (0 = off)
-		"half_minutes": {kind: kInt}, "card_minute": {kind: kInt}, "red_ball_minutes": {kind: kInt}, "media_goal_bonus": boolean}}
+		"half_minutes": {kind: kInt}, "card_minute": {kind: kInt}, "red_ball_minutes": {kind: kInt}, "media_goal_bonus": boolean,
+		// goals given before kick-off (the other team was fined)
+		"home_start_goals": {kind: kInt}, "away_start_goals": {kind: kInt}, "start_goals_note": txt(200)}}
 
 // A match without a season is a friendly: it is listed with the season's
 // matches but never counts towards standings or season statistics.

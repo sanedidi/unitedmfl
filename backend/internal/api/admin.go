@@ -326,9 +326,9 @@ func (s *Server) deleteEvent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) syncLiveScore(ctx context.Context, matchID int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE matches m SET
 		home_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='home' AND e.type IN ('goal','penalty_goal')) OR (e.side='away' AND e.type='own_goal')))
-			+ CASE WHEN m.mp_winner='home' THEN 1 ELSE 0 END + CASE WHEN m.bp_winner='home' THEN 1 ELSE 0 END,
+			+ CASE WHEN m.mp_winner='home' THEN 1 ELSE 0 END + CASE WHEN m.bp_winner='home' THEN 1 ELSE 0 END + m.home_start_goals,
 		away_score = (SELECT coalesce(sum(e.value), 0) FROM match_events e WHERE e.match_id=m.id AND ((e.side='away' AND e.type IN ('goal','penalty_goal')) OR (e.side='home' AND e.type='own_goal')))
-			+ CASE WHEN m.mp_winner='away' THEN 1 ELSE 0 END + CASE WHEN m.bp_winner='away' THEN 1 ELSE 0 END,
+			+ CASE WHEN m.mp_winner='away' THEN 1 ELSE 0 END + CASE WHEN m.bp_winner='away' THEN 1 ELSE 0 END + m.away_start_goals,
 		home_pen = CASE WHEN m.period='PEN' THEN (SELECT count(*) FROM match_events e WHERE e.match_id=m.id AND e.side='home' AND e.type='shootout_scored') ELSE m.home_pen END,
 		away_pen = CASE WHEN m.period='PEN' THEN (SELECT count(*) FROM match_events e WHERE e.match_id=m.id AND e.side='away' AND e.type='shootout_scored') ELSE m.away_pen END,
 		updated_at = now()

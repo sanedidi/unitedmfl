@@ -48,6 +48,10 @@ type match struct {
 	BpWinner       string `json:"bp_winner"` // "home", "away", "draw"
 	MpWinner       string `json:"mp_winner"` // "home", "away", "draw"
 	ClockPaused    bool   `json:"clock_paused"`
+	// goals given before kick-off (the other team was fined)
+	HomeStartGoals int    `json:"home_start_goals"`
+	AwayStartGoals int    `json:"away_start_goals"`
+	StartGoalsNote string `json:"start_goals_note"`
 	ScStage        string `json:"sc_stage"` // "", "pick", "show"
 	ScHalf         int    `json:"sc_half"`
 	RedBallAckHalf int    `json:"red_ball_ack_half"`
@@ -98,6 +102,19 @@ type card struct {
 	Side string `json:"side"`
 	Card string `json:"card"`
 	Used bool   `json:"used"`
+	// «Penalti» card: nil — not answered yet, true — scored (+1), false — missed
+	PenaltyScored *bool `json:"penalty_scored"`
+}
+
+// penaltyResult: how a «Penalti» card ended, "" while unanswered.
+func (c *card) penaltyResult(ctx context.Context) string {
+	if c == nil || c.Card != "penalty" || c.PenaltyScored == nil {
+		return ""
+	}
+	if *c.PenaltyScored {
+		return tr(ctx, "✅ gol (+1)")
+	}
+	return tr(ctx, "❌ o‘tmadi")
 }
 
 // Secret cards: code → label (callback data uses the code).
@@ -546,4 +563,12 @@ var nextPeriods = map[string][]step{
 var periodDone = map[string]string{
 	"1H": "Match boshlandi", "HT": "Tanaffus", "2H": "2-taym boshlandi", "ET": "Qo‘shimcha vaqt boshlandi",
 	"PEN": "Penaltilar seriyasi", "FT": "Match yakunlandi",
+}
+
+// startGoals: goals the team got before kick-off.
+func (m *match) startGoals(side string) int {
+	if side == "away" {
+		return m.AwayStartGoals
+	}
+	return m.HomeStartGoals
 }

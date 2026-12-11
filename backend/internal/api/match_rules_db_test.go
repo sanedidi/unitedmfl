@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -231,6 +232,52 @@ func TestMatchRules(t *testing.T) {
 	}
 	if st := get(); st.ScStage != "show" || st.Running {
 		t.Fatalf("show: %+v", st)
+	}
+	// the «Penalti» card: the operator answers whether it went in
+	sc0 := get()
+	pen := func(side string, scored any) int {
+		t.Helper()
+		c, out := call("POST", "/cards/penalty", map[string]any{"side": side, "scored": scored})
+		if c != 200 && c != 409 {
+			t.Fatalf("card penalty %s %v: %d %v", side, scored, c, out)
+		}
+		return c
+	}
+	penEvents := func() (goals, missed int) {
+		t.Helper()
+		must(conn.QueryRow(`SELECT count(*) FILTER (WHERE type='penalty_goal'), count(*) FILTER (WHERE type='penalty_missed')
+			FROM match_events WHERE match_id=$1 AND side='away' AND note='Secret card'`, matchID).Scan(&goals, &missed))
+		return
+	}
+	if pen("home", true) != 409 {
+		t.Fatal("a «+1» card has no penalty to answer")
+	}
+	pen("away", true) // scored: +1
+	if st := get(); st.Away != sc0.Away+1 || st.Home != sc0.Home {
+		t.Fatalf("penalty goal: %d:%d, was %d:%d", st.Home, st.Away, sc0.Home, sc0.Away)
+	}
+	var minute int
+	must(conn.QueryRow(`SELECT minute FROM match_events WHERE match_id=$1 AND type='penalty_goal' AND note='Secret card'`, matchID).Scan(&minute))
+	if minute != 8 {
+		t.Fatalf("penalty at 7:00 is in minute %d", minute)
+	}
+	pen("away", false) // a mistake: it was missed — the goal goes away
+	if g, m := penEvents(); g != 0 || m != 1 || get().Away != sc0.Away {
+		t.Fatalf("changed to missed: goals %d missed %d score %+v", g, m, get())
+	}
+	pen("away", true)
+	// the card itself was wrong: changing it takes the goal with it
+	call("PUT", "/cards", map[string]any{"side": "away", "card": "blank"})
+	if g, m := penEvents(); g+m != 0 || get().Away != sc0.Away {
+		t.Fatalf("card changed: goals %d missed %d score %+v", g, m, get())
+	}
+	call("PUT", "/cards", map[string]any{"side": "away", "card": "penalty"})
+	pen("away", true)
+	pen("away", nil) // undo
+	var scored sql.NullBool
+	must(conn.QueryRow(`SELECT penalty_scored, used FROM match_cards WHERE match_id=$1 AND half=1 AND side='away'`, matchID).Scan(&scored, new(bool)))
+	if g, m := penEvents(); g+m != 0 || scored.Valid || get().Away != sc0.Away {
+		t.Fatalf("undo: goals %d missed %d scored %v", g, m, scored)
 	}
 	// mark the penalty card used
 	if c, _ := call("PUT", "/cards", map[string]any{"side": "away", "used": true}); c != 200 {

@@ -205,6 +205,8 @@ func (s *Server) Routes() http.Handler {
 				r.Post("/matches/{id}/cards/start", s.cardsStart)
 				r.Put("/matches/{id}/cards", s.putCard)
 				r.Post("/matches/{id}/cards/show", s.cardsShow)
+				r.Post("/matches/{id}/cards/penalty", s.cardPenalty)
+				r.Post("/matches/{id}/start-goals", s.startGoals)
 				r.Post("/matches/{id}/red-ball", s.redBall)
 				r.Post("/matches/{id}/media-penalty/start", s.mpStart)
 				r.Post("/matches/{id}/media-penalty/kick", s.mpKick)

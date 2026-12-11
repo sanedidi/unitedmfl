@@ -31,6 +31,10 @@ export type Match = {
   card_minute?: number;
   red_ball_minutes?: number;
   media_goal_bonus?: boolean;
+  // goals given before kick-off (the other team was fined)
+  home_start_goals?: number;
+  away_start_goals?: number;
+  start_goals_note?: string;
   mp_stage?: "" | "on" | "done";
   mp_winner?: "" | "home" | "away" | "draw";
   mp_done_at?: string | null;
@@ -65,7 +69,7 @@ export type MatchEvent = {
 };
 
 export type SecretCard = "plus" | "freeze" | "penalty" | "blank";
-export type MatchCard = { half: number; side: "home" | "away"; card: SecretCard; used: boolean };
+export type MatchCard = { half: number; side: "home" | "away"; card: SecretCard; used: boolean; penalty_scored?: boolean | null };
 
 export type LineupRow = { side: "home" | "away"; player_id: number | null; player_name: string; number: string | null; position: string; role?: string; slot?: number | null; photo_url?: string; is_starter: boolean; is_captain: boolean };
 export type LineupMetaRow = { side: "home" | "away"; formation: string; status: "draft" | "published"; coach: string; assistant: string; published_at: string | null; updated_at: string };

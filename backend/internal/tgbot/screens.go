@@ -164,7 +164,9 @@ func cardsLine(ctx context.Context, d *matchDetail) string {
 		for _, side := range []string{"home", "away"} {
 			if c := d.cardOf(half, side); c != nil {
 				p := esc(d.Match.teamName(ctx, side)) + " — " + tr(ctx, cardLabel[c.Card])
-				if c.Used {
+				if r := c.penaltyResult(ctx); r != "" {
+					p += " " + r
+				} else if c.Used {
 					p += tr(ctx, " (ishlatildi)")
 				}
 				parts = append(parts, p)
@@ -181,6 +183,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 	m := &d.Match
 	var sb strings.Builder
 	sb.WriteString(header(ctx, m, now()))
+	sb.WriteString(startGoalsLine(ctx, m))
 	sb.WriteString(cardsLine(ctx, d))
 	sb.WriteString(seriesLine(ctx, d, "W"))
 	sb.WriteString(mpLine(ctx, d))
@@ -260,6 +263,9 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 		for _, st := range nextPeriods[m.Period] {
 			rows = append(rows, []button{{Text: tr(ctx, st.label), Data: fmt.Sprintf("R:%d:%s", m.ID, st.period)}})
 		}
+	}
+	if m.Status == "scheduled" { // a fine before kick-off: the other team starts with a goal
+		rows = append(rows, startGoalsRows(ctx, m)...)
 	}
 	rows = append(rows,
 		[]button{{Text: tr(ctx, "📜 Voqealar"), Data: fmt.Sprintf("G:%d", m.ID)}, {Text: tr(ctx, "🔄 Yangilash"), Data: fmt.Sprintf("M:%d", m.ID)}},
@@ -378,6 +384,9 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 		name := "—"
 		if c != nil {
 			name = tr(ctx, cardLabel[c.Card])
+			if r := c.penaltyResult(ctx); r != "" {
+				name += " — " + r
+			}
 		} else {
 			both = false
 		}
@@ -385,7 +394,7 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 	}
 	switch {
 	case m.ScStage == "show":
-		sb.WriteString(tr(ctx, "\n📺 Videolar katta ekranda. Penalti bo‘lsa — golni pultdan kiriting, keyin «Davom etish»."))
+		sb.WriteString(tr(ctx, "\n📺 Videolar katta ekranda. Penalti bo‘lsa — natijasini pastda belgilang, keyin «Davom etish»."))
 	case both:
 		sb.WriteString(tr(ctx, "\nKartalar tanlandi — «Ekranga chiqarish» ni bosing."))
 	default:
@@ -410,6 +419,23 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 		}
 		rows = append(rows, row[:2], row[2:])
 	}
+	// a «Penalti» card: the operator answers whether it went in (a goal is +1)
+	for _, side := range []string{"home", "away"} {
+		c := d.cardOf(half, side)
+		if c == nil || c.Card != "penalty" {
+			continue
+		}
+		sc := side[:1]
+		if c.PenaltyScored == nil {
+			sb.WriteString(trf(ctx, "\n🎯 <b>%s</b> penaltisi: gol bo‘ldimi?", esc(m.teamName(ctx, side))))
+			rows = append(rows, []button{
+				{Text: trf(ctx, "✅ %s: gol", m.teamName(ctx, side)), Data: fmt.Sprintf("Y:%d:%s1", m.ID, sc)},
+				{Text: tr(ctx, "❌ O‘tmadi"), Data: fmt.Sprintf("Y:%d:%s0", m.ID, sc)},
+			})
+		} else {
+			rows = append(rows, []button{{Text: trf(ctx, "↩️ %s: penalti natijasini bekor qilish", m.teamName(ctx, side)), Data: fmt.Sprintf("Y:%d:%su", m.ID, sc)}})
+		}
+	}
 	if both {
 		label := tr(ctx, "📺 Ekranga chiqarish (2 video)")
 		if m.ScStage == "show" {
@@ -422,4 +448,40 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 	}
 	rows = append(rows, []button{{Text: tr(ctx, "🔄 Yangilash"), Data: fmt.Sprintf("K:%d", m.ID)}, {Text: tr(ctx, "⬅️ Pultga qaytish"), Data: fmt.Sprintf("M:%d", m.ID)}})
 	return sb.String(), &inlineKeyboard{Rows: rows}
+}
+
+// startGoalsLine: goals a team got before kick-off (the other team was fined).
+func startGoalsLine(ctx context.Context, m *match) string {
+	var parts []string
+	for _, side := range []string{"home", "away"} {
+		if n := m.startGoals(side); n > 0 {
+			parts = append(parts, fmt.Sprintf("%s +%d", esc(m.teamName(ctx, side)), n))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	line := trf(ctx, "⚖️ Boshlang‘ich hisob: %s", strings.Join(parts, " · "))
+	if m.StartGoalsNote != "" {
+		line += " (" + esc(m.StartGoalsNote) + ")"
+	}
+	return line + "\n"
+}
+
+// startGoalsRows: before kick-off a team can be given goals (H:<match>:<h|a><+|->).
+func startGoalsRows(ctx context.Context, m *match) [][]button {
+	rows := [][]button{{
+		{Text: trf(ctx, "⚖️ %s +1", m.teamName(ctx, "home")), Data: fmt.Sprintf("H:%d:h+", m.ID)},
+		{Text: trf(ctx, "⚖️ %s +1", m.teamName(ctx, "away")), Data: fmt.Sprintf("H:%d:a+", m.ID)},
+	}}
+	var minus []button
+	for _, side := range []string{"home", "away"} {
+		if m.startGoals(side) > 0 {
+			minus = append(minus, button{Text: trf(ctx, "➖ %s −1", m.teamName(ctx, side)), Data: fmt.Sprintf("H:%d:%s-", m.ID, side[:1])})
+		}
+	}
+	if len(minus) > 0 {
+		rows = append(rows, minus)
+	}
+	return rows
 }

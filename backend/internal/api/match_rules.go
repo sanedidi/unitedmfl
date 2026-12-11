@@ -268,6 +268,18 @@ func (s *Server) putCard(w http.ResponseWriter, r *http.Request) {
 	if half == 0 {
 		half = halfOfPeriod(period)
 	}
+	// a «Penalti» card that is removed or changed takes its penalty answer
+	// (and the goal it added) with it
+	var dropped int64
+	if in.Card != "" || in.Used == nil {
+		res, derr := s.DB.ExecContext(r.Context(), `DELETE FROM match_events WHERE id = (SELECT penalty_event_id FROM match_cards
+			WHERE match_id=$1 AND half=$2 AND side=$3 AND card <> $4)`, id, half, in.Side, in.Card)
+		if derr != nil {
+			httpx.Fail(w, r, dbError(derr))
+			return
+		}
+		dropped, _ = res.RowsAffected()
+	}
 	switch {
 	case in.Card == "" && in.Used == nil:
 		_, err = s.DB.ExecContext(r.Context(), `DELETE FROM match_cards WHERE match_id=$1 AND half=$2 AND side=$3`, id, half, in.Side)
@@ -286,11 +298,20 @@ func (s *Server) putCard(w http.ResponseWriter, r *http.Request) {
 			used = *in.Used
 		}
 		_, err = s.DB.ExecContext(r.Context(), `INSERT INTO match_cards (match_id, half, side, card, used) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (match_id, half, side) DO UPDATE SET card=EXCLUDED.card, used=EXCLUDED.used, updated_at=now()`, id, half, in.Side, in.Card, used)
+			ON CONFLICT (match_id, half, side) DO UPDATE SET card=EXCLUDED.card, used=EXCLUDED.used,
+				penalty_scored = CASE WHEN match_cards.card = EXCLUDED.card THEN match_cards.penalty_scored END,
+				penalty_event_id = CASE WHEN match_cards.card = EXCLUDED.card THEN match_cards.penalty_event_id END,
+				updated_at=now()`, id, half, in.Side, in.Card, used)
 	}
 	if err != nil {
 		httpx.Fail(w, r, dbError(err))
 		return
+	}
+	if dropped > 0 {
+		if err := s.syncLiveScore(r.Context(), id); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
 	}
 	s.audit(r, "card", "match", id, map[string]any{"half": half, "side": in.Side, "card": in.Card, "used": in.Used})
 	s.broadcastMatch(r.Context(), id)

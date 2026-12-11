@@ -266,6 +266,61 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		return tr(ctx, "📺 Videolar katta ekranda"), false, b.showCards(ctx, op, chatID, msgID, id, &nd)
 
+	case "Y": // Y:<match>:<h|a><1|0|u> — how a «Penalti» card ended: 1 goal (+1), 0 missed, u undo
+		a := arg(2)
+		if len(a) != 2 || (a[0] != 'h' && a[0] != 'a') || !strings.ContainsRune("10u", rune(a[1])) {
+			return tr(ctx, "Noma’lum tugma"), false, nil
+		}
+		d, err := b.loadMatch(ctx, op, id)
+		if err != nil {
+			return "", false, err
+		}
+		side := map[byte]string{'h': "home", 'a': "away"}[a[0]]
+		body := map[string]any{"side": side, "half": d.Match.halfNo(), "scored": nil}
+		toast := tr(ctx, "↩️ Penalti natijasi bekor qilindi")
+		switch a[1] {
+		case '1':
+			body["scored"] = true
+			toast = "⚽ " + d.Match.teamName(ctx, side) + tr(ctx, ": penalti gol, +1")
+		case '0':
+			body["scored"] = false
+			toast = "❌ " + d.Match.teamName(ctx, side) + tr(ctx, ": penalti o‘tmadi")
+		}
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/cards/penalty", id), body, "", &nd); err != nil {
+			return "", false, err
+		}
+		return toast, false, b.showCards(ctx, op, chatID, msgID, id, &nd)
+
+	case "H": // H:<match>:<h|a><+|-> — a goal given before kick-off (the other team was fined)
+		a := arg(2)
+		if len(a) != 2 || (a[0] != 'h' && a[0] != 'a') || (a[1] != '+' && a[1] != '-') {
+			return tr(ctx, "Noma’lum tugma"), false, nil
+		}
+		d, err := b.loadMatch(ctx, op, id)
+		if err != nil {
+			return "", false, err
+		}
+		m := &d.Match
+		side := map[byte]string{'h': "home", 'a': "away"}[a[0]]
+		home, away := m.HomeStartGoals, m.AwayStartGoals
+		step := 1
+		if a[1] == '-' {
+			step = -1
+		}
+		if side == "home" {
+			home = max(0, home+step)
+		} else {
+			away = max(0, away+step)
+		}
+		var nd matchDetail
+		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/start-goals", id), map[string]any{"home": home, "away": away}, "", &nd); err != nil {
+			return "", false, err
+		}
+		toast := trf(ctx, "⚖️ Boshlang‘ich hisob %d:%d", home, away)
+		s.pending = nil
+		return toast, false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
+
 	case "U", "Z": // resume / pause the clock
 		action, done := "resume", tr(ctx, "▶️ Taymer yoqildi")
 		if parts[0] == "Z" {

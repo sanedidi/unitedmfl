@@ -27,7 +27,7 @@ var matchSelect = `SELECT m.id, m.season_id, m.round, m.kickoff_at, m.venue, m.t
 	m.clock_started_at, m.clock_offset_sec, m.home_score, m.away_score, m.home_ht, m.away_ht, m.home_et, m.away_et,
 	m.home_pen, m.away_pen, m.attendance, m.banner_url, m.video_url, m.show_in_hero, m.published, m.photographer,
 	m.half_minutes, m.card_minute, m.red_ball_minutes, m.media_goal_bonus, m.clock_paused, m.sc_stage, m.sc_half, m.sc_show_at, m.red_ball_ack_half, m.red_pause_half,
-	m.mp_stage, m.mp_winner, m.mp_done_at, m.bp_stage, m.bp_winner, m.bp_done_at,
+	m.mp_stage, m.mp_winner, m.mp_done_at, m.bp_stage, m.bp_winner, m.bp_done_at, m.home_start_goals, m.away_start_goals, m.start_goals_note,
 	CASE WHEN st.id IS NULL THEN NULL ELSE json_build_object('id', st.id, 'name', st.name, 'kind', st.kind) END AS stage,
 	` + fmt.Sprintf(teamJSON, "h") + ` AS home, ` + fmt.Sprintf(teamJSON, "a") + ` AS away
 	FROM matches m
@@ -168,7 +168,7 @@ func (s *Server) matchDetailJSON(ctx context.Context, id int64, adminView bool) 
 			(SELECT id, side, type, minute, extra_minute, player_id, player_name, related_player_id, related_player_name, note, source, payload, value, media
 			 FROM match_events WHERE match_id = x.id) e),
 		'cards', (SELECT coalesce(json_agg(c ORDER BY c.half, c.side), '[]') FROM
-			(SELECT half, side, card, used FROM match_cards WHERE match_id = x.id) c),
+			(SELECT half, side, card, used, penalty_scored FROM match_cards WHERE match_id = x.id) c),
 		'media_penalties', (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM
 			(SELECT id, side, scored FROM media_penalties WHERE match_id = x.id AND series = 'media') p),
 		'bullet_penalties', (SELECT coalesce(json_agg(p ORDER BY p.id), '[]') FROM
