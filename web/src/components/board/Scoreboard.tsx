@@ -176,12 +176,92 @@ function Stage({ children }: { children: React.ReactNode }) {
 
 // ---------- pieces ----------
 
+/**
+ * Some uploaded crests are drawn off-centre on a plain background (e.g. the
+ * emblem sits top-left with an empty black corner). Find the drawing on the
+ * picture and redraw it in the middle of a square on the same background, so
+ * the circle shows it centred. Crests that are already centred stay as they are.
+ */
+type CrestFit = { src: string; bg: string } | null;
+const crestFits = new Map<string, CrestFit | Promise<CrestFit>>();
+
+function fitCrest(url: string): Promise<CrestFit> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const W = img.naturalWidth, H = img.naturalHeight;
+        if (!W || !H) return resolve(null);
+        const k = Math.min(1, 160 / Math.max(W, H));
+        const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, w, h);
+        const d = ctx.getImageData(0, 0, w, h).data;
+        const px = (x: number, y: number) => { const i = (y * w + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+        // the background: the corner most of the four corners agree on
+        const corners = [px(0, 0), px(w - 1, 0), px(0, h - 1), px(w - 1, h - 1)];
+        const dist = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]);
+        const bgc = corners.map((a) => ({ a, n: corners.filter((b) => dist(a, b) < 60).length })).sort((x, y) => y.n - x.n)[0].a;
+        const clear = bgc[3] < 24;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const p = px(x, y);
+            if (clear ? p[3] < 24 : dist(p, bgc) < 60) continue;
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+        if (x1 < 0) return resolve(null);
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        const cx = (x0 + x1 + 1) / 2 / w, cy = (y0 + y1 + 1) / 2 / h;
+        const small = Math.max(bw / w, bh / h) < 0.8;
+        if (Math.abs(cx - 0.5) < 0.03 && Math.abs(cy - 0.5) < 0.03 && !small) return resolve(null); // already centred
+        // redraw: the drawing in the middle, its larger side 92% of the square
+        const S = 512, side = Math.max(bw, bh) / k, scale = (S * 0.92) / side;
+        const out = document.createElement("canvas");
+        out.width = S; out.height = S;
+        const o = out.getContext("2d");
+        if (!o) return resolve(null);
+        const bg = clear ? "#fff" : `rgb(${bgc[0]}, ${bgc[1]}, ${bgc[2]})`;
+        if (!clear) { o.fillStyle = bg; o.fillRect(0, 0, S, S); }
+        o.drawImage(img, x0 / k, y0 / k, bw / k, bh / k, (S - (bw / k) * scale) / 2, (S - (bh / k) * scale) / 2, (bw / k) * scale, (bh / k) * scale);
+        resolve({ src: out.toDataURL("image/png"), bg });
+      } catch {
+        resolve(null); // e.g. a crest from another site without CORS: shown as is
+      }
+    };
+    img.src = url;
+  });
+}
+
+function useCrestFit(url: string | undefined): CrestFit {
+  const cached = url ? crestFits.get(url) : undefined;
+  const [fit, setFit] = useState<CrestFit>(cached && !(cached instanceof Promise) ? cached : null);
+  useEffect(() => {
+    if (!url) return setFit(null);
+    let alive = true;
+    let p = crestFits.get(url);
+    if (!p) {
+      p = fitCrest(url).then((r) => { crestFits.set(url, r); return r; });
+      crestFits.set(url, p);
+    }
+    Promise.resolve(p).then((r) => { if (alive) setFit(r); });
+    return () => { alive = false; };
+  }, [url]);
+  return fit;
+}
+
 function TeamCrest({ team, size }: { team: TeamRef | null; size: number }) {
+  const fit = useCrestFit(team?.crest_url || undefined);
   if (!team) return <span className="tb-crest" style={{ width: size, height: size, fontSize: size * 0.32, background: "#363B44" }}>?</span>;
   if (team.crest_url)
     return (
-      <span className="tb-crest tb-crest-img" style={{ width: size, height: size }}>
-        <img src={team.crest_url} alt="" />
+      <span className="tb-crest tb-crest-img" style={{ width: size, height: size, ...(fit ? { background: fit.bg } : null) }}>
+        <img src={fit?.src || team.crest_url} alt="" />
       </span>
     );
   return (
