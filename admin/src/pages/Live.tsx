@@ -305,7 +305,7 @@ export function LiveConsolePage() {
       </div>
 
       {live && <RulesPanel d={d} offset={offset.current} rule={rule} />}
-      {(m.status === "scheduled" || (m.start_goals_note ?? "") !== "" || (m.home_start_goals || 0) !== 0 || (m.away_start_goals || 0) !== 0) && m.status !== "finished" && <StartGoalsPanel d={d} rule={rule} />}
+      {["scheduled", "live", "halftime"].includes(m.status) && <StartGoalsPanel d={d} rule={rule} />}
       {m.status === "scheduled" && <MediaPenaltyPanel d={d} rule={rule} bullet />}
       {m.period === "HT" && <MediaPenaltyPanel d={d} rule={rule} />}
 
@@ -369,20 +369,40 @@ export function LiveConsolePage() {
   );
 }
 
-/** Goals given before kick-off: the other team was fined, the match starts e.g. 1:0. */
+/**
+ * Goals given before kick-off (the other team was fined, the match starts e.g. 1:0)
+ * and a manual score correction during the match: the same offset, added to the
+ * goals from events and recounted at once.
+ */
 function StartGoalsPanel({ d, rule }: { d: MatchDetail; rule: (path: string, body: unknown, label?: string) => void }) {
   const m = d.match;
   const home = m.home_start_goals || 0;
   const away = m.away_start_goals || 0;
   const [note, setNote] = useState(m.start_goals_note || "");
   useEffect(() => setNote(m.start_goals_note || ""), [m.start_goals_note]);
+  const playing = m.status === "live" || m.status === "halftime";
   const clamp = (v: number) => Math.max(-9, Math.min(9, v));
-  const set = (h: number, a: number) => rule("/start-goals", { home: clamp(h), away: clamp(a), note }, tx("Boshlang‘ich hisob {0}:{1}", clamp(h), clamp(a)));
+  const set = (h: number, a: number) => {
+    const ch = clamp(h), ca = clamp(a);
+    // during the match the label shows the score the board gets
+    const label = playing
+      ? tx("Hisob o‘zgartirildi: {0}:{1}", (m.home_score ?? 0) + ch - home, (m.away_score ?? 0) + ca - away)
+      : tx("Boshlang‘ich hisob {0}:{1}", ch, ca);
+    rule("/start-goals", { home: ch, away: ca, note }, label);
+  };
+  const sign = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
   return (
     <div className="card">
-      <div className="card-head"><h3>⚖️ {tx("Boshlang‘ich hisob (jarima)")}</h3><b>{home}:{away}</b></div>
+      <div className="card-head">
+        <h3>⚖️ {playing ? tx("Hisobni o‘zgartirish") : tx("Boshlang‘ich hisob (jarima)")}</h3>
+        <b>{playing ? `${m.home_score ?? 0}:${m.away_score ?? 0}` : `${home}:${away}`}</b>
+      </div>
       <div className="card-pad stack" style={{ gap: 10 }}>
-        <div className="small muted">{tx("Jamoa jarimaga tushsa, raqibiga gol bering yoki jamoaning o‘ziga minus qo‘ying (masalan −1) — match shu hisobdan boshlanadi.")}</div>
+        <div className="small muted">
+          {playing
+            ? tx("O‘yin davomida hisobni qo‘lda tuzatish: + / − hisobga darhol qo‘shiladi va tabloga chiqadi. Gol voqealari o‘zgarmaydi.")
+            : tx("Jamoa jarimaga tushsa, raqibiga gol bering yoki jamoaning o‘ziga minus qo‘ying (masalan −1) — match shu hisobdan boshlanadi.")}
+        </div>
         {(["home", "away"] as const).map((side) => {
           const team = side === "home" ? m.home : m.away;
           const v = side === "home" ? home : away;
@@ -390,7 +410,8 @@ function StartGoalsPanel({ d, rule }: { d: MatchDetail; rule: (path: string, bod
             <div key={side} className="row" style={{ gap: 8 }}>
               <Crest team={team} size={20} /><b className="grow">{team?.name}</b>
               <button className="btn btn-sm" disabled={v <= -9} onClick={() => (side === "home" ? set(home - 1, away) : set(home, away - 1))}>−</button>
-              <b style={{ minWidth: 20, textAlign: "center" }}>{v}</b>
+              <b style={{ minWidth: 20, textAlign: "center" }}>{playing ? (side === "home" ? m.home_score ?? 0 : m.away_score ?? 0) : v}</b>
+              {playing && v !== 0 && <span className="small muted" title={tx("Qo‘lda tuzatish")}>({sign(v)})</span>}
               <button className="btn btn-sm" disabled={v >= 9} onClick={() => (side === "home" ? set(home + 1, away) : set(home, away + 1))}>+</button>
             </div>
           );

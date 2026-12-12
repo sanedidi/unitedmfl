@@ -318,6 +318,9 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 			return "", false, err
 		}
 		toast := trf(ctx, "⚖️ Boshlang‘ich hisob %d:%d", home, away)
+		if nm := &nd.Match; isLive(nm) { // a manual fix during the match: the score the board shows
+			toast = trf(ctx, "⚖️ Hisob o‘zgartirildi: %d:%d", score(nm.HomeScore), score(nm.AwayScore))
+		}
 		s.pending = nil
 		return toast, false, b.showConsole(ctx, op, chatID, msgID, id, &nd)
 

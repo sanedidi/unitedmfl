@@ -264,7 +264,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 			rows = append(rows, []button{{Text: tr(ctx, st.label), Data: fmt.Sprintf("R:%d:%s", m.ID, st.period)}})
 		}
 	}
-	if m.Status == "scheduled" { // a fine before kick-off: the other team starts with a goal
+	if m.Status == "scheduled" || m.Status == "live" || m.Status == "halftime" { // a fine before kick-off, or a manual score fix during the match
 		rows = append(rows, startGoalsRows(ctx, m)...)
 	}
 	rows = append(rows,
@@ -462,6 +462,9 @@ func startGoalsLine(ctx context.Context, m *match) string {
 		return ""
 	}
 	line := trf(ctx, "⚖️ Boshlang‘ich hisob: %s", strings.Join(parts, " · "))
+	if isLive(m) {
+		line = trf(ctx, "⚖️ Hisob qo‘lda tuzatilgan: %s", strings.Join(parts, " · "))
+	}
 	if m.StartGoalsNote != "" {
 		line += " (" + esc(m.StartGoalsNote) + ")"
 	}

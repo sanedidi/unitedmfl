@@ -327,6 +327,8 @@ var ru = map[string]string{
 	"⚖️ %s +1":                               "⚖️ %s +1",
 	"➖ %s −1":                                "➖ %s −1",
 	"⚖️ Boshlang‘ich hisob %d:%d":            "⚖️ Стартовый счёт %d:%d",
+	"⚖️ Hisob o‘zgartirildi: %d:%d":          "⚖️ Счёт изменён: %d:%d",
+	"⚖️ Hisob qo‘lda tuzatilgan: %s":         "⚖️ Счёт исправлен вручную: %s",
 	"✅ gol (+1)":                             "✅ гол (+1)",
 	"❌ o‘tmadi":                              "❌ не забит",
 	"\nKartalar tanlandi — «Ekranga chiqarish» ni bosing.": "\nКарты выбраны — нажмите «Вывести на экран».",
