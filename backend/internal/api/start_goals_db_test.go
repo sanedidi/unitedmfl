@@ -67,6 +67,9 @@ func TestStartGoals(t *testing.T) {
 	if c, _ := call("POST", "/start-goals", map[string]any{"home": 0, "away": 10}); c != 422 && c != 400 {
 		t.Fatalf("10 start goals: %d", c)
 	}
+	if c, _ := call("POST", "/start-goals", map[string]any{"home": -10, "away": 0}); c != 422 && c != 400 {
+		t.Fatalf("-10 start goals: %d", c)
+	}
 	// home is fined: away starts 1:0
 	c, out := call("POST", "/start-goals", map[string]any{"home": 0, "away": 1, "note": " Kechikdi "})
 	if c != 200 {
@@ -86,6 +89,13 @@ func TestStartGoals(t *testing.T) {
 		t.Fatalf("after a goal: %d:%d, want 1:1", a, b)
 	}
 	// a mistake fixed during the match: recounted at once, the note goes with the goals
+	// the home team itself is fined: a negative start, 1 goal − 1 = 0:0
+	if c, out := call("POST", "/start-goals", map[string]any{"home": -1, "away": 0}); c != 200 {
+		t.Fatalf("negative start goals: %d %v", c, out)
+	}
+	if a, b := score(); a != 0 || b != 0 {
+		t.Fatalf("negative start: %d:%d, want 0:0", a, b)
+	}
 	call("POST", "/start-goals", map[string]any{"home": 0, "away": 0})
 	var note string
 	must(conn.QueryRow(`SELECT start_goals_note FROM matches WHERE id=$1`, matchID).Scan(&note))

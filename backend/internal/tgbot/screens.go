@@ -454,8 +454,8 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 func startGoalsLine(ctx context.Context, m *match) string {
 	var parts []string
 	for _, side := range []string{"home", "away"} {
-		if n := m.startGoals(side); n > 0 {
-			parts = append(parts, fmt.Sprintf("%s +%d", esc(m.teamName(ctx, side)), n))
+		if n := m.startGoals(side); n != 0 {
+			parts = append(parts, fmt.Sprintf("%s %+d", esc(m.teamName(ctx, side)), n))
 		}
 	}
 	if len(parts) == 0 {
@@ -476,7 +476,7 @@ func startGoalsRows(ctx context.Context, m *match) [][]button {
 	}}
 	var minus []button
 	for _, side := range []string{"home", "away"} {
-		if m.startGoals(side) > 0 {
+		if m.startGoals(side) > -9 {
 			minus = append(minus, button{Text: trf(ctx, "➖ %s −1", m.teamName(ctx, side)), Data: fmt.Sprintf("H:%d:%s-", m.ID, side[:1])})
 		}
 	}

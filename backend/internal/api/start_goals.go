@@ -8,7 +8,8 @@ import (
 )
 
 // startGoals sets the goals each team gets before kick-off — a fine for the
-// other team makes the match start e.g. 1:0. They count in the score like the
+// other team makes the match start e.g. 1:0, or a fine for the team itself
+// makes it start -1:0 (-9…9). They count in the score like the
 // Bullitality point; a live match is recounted at once.
 func (s *Server) startGoals(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "id")
@@ -26,11 +27,11 @@ func (s *Server) startGoals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	errs := map[string]any{}
-	if in.Home < 0 || in.Home > 9 {
-		errs["home"] = "0–9"
+	if in.Home < -9 || in.Home > 9 {
+		errs["home"] = "-9…9"
 	}
-	if in.Away < 0 || in.Away > 9 {
-		errs["away"] = "0–9"
+	if in.Away < -9 || in.Away > 9 {
+		errs["away"] = "-9…9"
 	}
 	if in.Note != nil && len([]rune(*in.Note)) > 200 {
 		errs["note"] = "200 belgigacha"

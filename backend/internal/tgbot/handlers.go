@@ -309,9 +309,9 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 			step = -1
 		}
 		if side == "home" {
-			home = max(0, home+step)
+			home = min(9, max(-9, home+step))
 		} else {
-			away = max(0, away+step)
+			away = min(9, max(-9, away+step))
 		}
 		var nd matchDetail
 		if err := b.call(ctx, op, http.MethodPost, fmt.Sprintf("/api/v1/admin/matches/%d/start-goals", id), map[string]any{"home": home, "away": away}, "", &nd); err != nil {

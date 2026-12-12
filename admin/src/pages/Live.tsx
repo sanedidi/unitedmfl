@@ -305,7 +305,7 @@ export function LiveConsolePage() {
       </div>
 
       {live && <RulesPanel d={d} offset={offset.current} rule={rule} />}
-      {(m.status === "scheduled" || (m.start_goals_note ?? "") !== "" || (m.home_start_goals || 0) + (m.away_start_goals || 0) > 0) && m.status !== "finished" && <StartGoalsPanel d={d} rule={rule} />}
+      {(m.status === "scheduled" || (m.start_goals_note ?? "") !== "" || (m.home_start_goals || 0) !== 0 || (m.away_start_goals || 0) !== 0) && m.status !== "finished" && <StartGoalsPanel d={d} rule={rule} />}
       {m.status === "scheduled" && <MediaPenaltyPanel d={d} rule={rule} bullet />}
       {m.period === "HT" && <MediaPenaltyPanel d={d} rule={rule} />}
 
@@ -376,19 +376,20 @@ function StartGoalsPanel({ d, rule }: { d: MatchDetail; rule: (path: string, bod
   const away = m.away_start_goals || 0;
   const [note, setNote] = useState(m.start_goals_note || "");
   useEffect(() => setNote(m.start_goals_note || ""), [m.start_goals_note]);
-  const set = (h: number, a: number) => rule("/start-goals", { home: Math.max(0, Math.min(9, h)), away: Math.max(0, Math.min(9, a)), note }, tx("Boshlang‘ich hisob {0}:{1}", Math.max(0, h), Math.max(0, a)));
+  const clamp = (v: number) => Math.max(-9, Math.min(9, v));
+  const set = (h: number, a: number) => rule("/start-goals", { home: clamp(h), away: clamp(a), note }, tx("Boshlang‘ich hisob {0}:{1}", clamp(h), clamp(a)));
   return (
     <div className="card">
       <div className="card-head"><h3>⚖️ {tx("Boshlang‘ich hisob (jarima)")}</h3><b>{home}:{away}</b></div>
       <div className="card-pad stack" style={{ gap: 10 }}>
-        <div className="small muted">{tx("Jamoa jarimaga tushsa, raqibiga gol bering — match shu hisobdan boshlanadi.")}</div>
+        <div className="small muted">{tx("Jamoa jarimaga tushsa, raqibiga gol bering yoki jamoaning o‘ziga minus qo‘ying (masalan −1) — match shu hisobdan boshlanadi.")}</div>
         {(["home", "away"] as const).map((side) => {
           const team = side === "home" ? m.home : m.away;
           const v = side === "home" ? home : away;
           return (
             <div key={side} className="row" style={{ gap: 8 }}>
               <Crest team={team} size={20} /><b className="grow">{team?.name}</b>
-              <button className="btn btn-sm" disabled={v === 0} onClick={() => (side === "home" ? set(home - 1, away) : set(home, away - 1))}>−</button>
+              <button className="btn btn-sm" disabled={v <= -9} onClick={() => (side === "home" ? set(home - 1, away) : set(home, away - 1))}>−</button>
               <b style={{ minWidth: 20, textAlign: "center" }}>{v}</b>
               <button className="btn btn-sm" disabled={v >= 9} onClick={() => (side === "home" ? set(home + 1, away) : set(home, away + 1))}>+</button>
             </div>
@@ -396,7 +397,7 @@ function StartGoalsPanel({ d, rule }: { d: MatchDetail; rule: (path: string, bod
         })}
         <div className="row" style={{ gap: 8 }}>
           <input className="input grow" value={note} maxLength={200} placeholder={tx("Sababi, masalan: jamoa kechikdi")} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn btn-sm" disabled={note === (m.start_goals_note || "") || home + away === 0} onClick={() => set(home, away)}>{tx("Saqlash")}</button>
+          <button className="btn btn-sm" disabled={note === (m.start_goals_note || "") || (home === 0 && away === 0)} onClick={() => set(home, away)}>{tx("Saqlash")}</button>
         </div>
       </div>
     </div>
