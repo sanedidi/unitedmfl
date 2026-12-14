@@ -36,6 +36,7 @@ type ticketSale struct {
 	RefundHours    int        `json:"refund_hours"`
 	ServiceFee     int64      `json:"service_fee"`
 	TelegramDeliv  bool       `json:"telegram_delivery"`
+	SeatSelect     bool       `json:"seat_select"` // buyers pick their seat on the site
 	BoxOffice      bool       `json:"box_office"`
 	DynamicQR      bool       `json:"dynamic_qr"`
 	SingleScan     bool       `json:"single_scan"`
@@ -52,7 +53,7 @@ type ticketSale struct {
 
 const saleCols = `id, match_id, layout_id, status, sale_from, sale_to, hold_minutes, max_per_order, refund_hours, service_fee,
 	telegram_delivery, box_office, dynamic_qr, single_scan, face_mode, face_check, face_threshold, activation_hours,
-	transfer_allowed, no_face_entry, face_retention_days, opened_at, updated_at`
+	transfer_allowed, no_face_entry, face_retention_days, opened_at, updated_at, seat_select`
 
 func scanSale(sc interface{ Scan(...any) error }) (*ticketSale, error) {
 	var t ticketSale
@@ -60,7 +61,7 @@ func scanSale(sc interface{ Scan(...any) error }) (*ticketSale, error) {
 	var from, to, opened sql.NullTime
 	if err := sc.Scan(&t.ID, &t.MatchID, &layout, &t.Status, &from, &to, &t.HoldMinutes, &t.MaxPerOrder, &t.RefundHours, &t.ServiceFee,
 		&t.TelegramDeliv, &t.BoxOffice, &t.DynamicQR, &t.SingleScan, &t.FaceMode, &t.FaceCheck, &t.FaceThreshold, &t.ActivationHrs,
-		&t.TransferOK, &t.NoFaceEntry, &t.FaceRetainDays, &opened, &t.UpdatedAt); err != nil {
+		&t.TransferOK, &t.NoFaceEntry, &t.FaceRetainDays, &opened, &t.UpdatedAt, &t.SeatSelect); err != nil {
 		return nil, err
 	}
 	if layout.Valid {
@@ -285,6 +286,9 @@ func (s *Server) createOrder(ctx context.Context, in newOrder) (*createdOrder, e
 			}
 		}
 		if z.Mode == "numbered" {
+			if in.Source == "site" && !sale.SeatSelect {
+				it.Seats = nil // seat picker is off for this match: best free seats are assigned
+			}
 			seats, err := s.pickSeats(ctx, tx, sale, l, it)
 			if err != nil {
 				return nil, err
@@ -331,7 +335,14 @@ func (s *Server) createOrder(ctx context.Context, in newOrder) (*createdOrder, e
 	if kickoff.Valid {
 		md = kickoff.Time.In(tashkent).Format("0102")
 	}
+	// short per-match numbers for prize draws; the sale row is locked above
+	var drawSeq int
+	if err := tx.QueryRowContext(ctx, `UPDATE ticket_sales SET draw_seq=draw_seq+$2 WHERE id=$1 RETURNING draw_seq`, sale.ID, len(plan)).Scan(&drawSeq); err != nil {
+		return nil, err
+	}
+	drawNo := drawSeq - len(plan)
 	for _, p := range plan {
+		drawNo++
 		var seatID any
 		sec, row, gate := "", "", p.zone.Gate
 		var seatNo any
@@ -348,8 +359,8 @@ func (s *Server) createOrder(ctx context.Context, in newOrder) (*createdOrder, e
 		}
 		var tid int64
 		err := tx.QueryRowContext(ctx, `INSERT INTO tickets(order_id, sale_id, number, zone_key, seat_id, section_key, row_label, seat_no, gate, price,
-			holder_name, status, qr_secret, holder_token) VALUES ($1,$2,'tmp-'||$12,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12) RETURNING id`,
-			co.ID, sale.ID, p.zone.ZoneKey, seatID, sec, row, seatNo, gate, p.zone.Price, p.holder, tstatus, randToken(18), tickets.NewSecret()).Scan(&tid)
+			holder_name, status, qr_secret, holder_token, draw_no) VALUES ($1,$2,'tmp-'||$12,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12,$14) RETURNING id`,
+			co.ID, sale.ID, p.zone.ZoneKey, seatID, sec, row, seatNo, gate, p.zone.Price, p.holder, tstatus, randToken(18), tickets.NewSecret(), drawNo).Scan(&tid)
 		if err != nil {
 			var pe *pq.Error
 			if errors.As(err, &pe) && pe.Code == "23505" {

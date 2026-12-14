@@ -345,6 +345,7 @@ type saleIn struct {
 	RefundHours    *int       `json:"refund_hours"`
 	ServiceFee     *int64     `json:"service_fee"`
 	TelegramDeliv  *bool      `json:"telegram_delivery"`
+	SeatSelect     *bool      `json:"seat_select"`
 	BoxOffice      *bool      `json:"box_office"`
 	DynamicQR      *bool      `json:"dynamic_qr"`
 	SingleScan     *bool      `json:"single_scan"`
@@ -471,10 +472,10 @@ func (s *Server) putTicketSale(w http.ResponseWriter, r *http.Request) {
 		dynamic_qr=COALESCE($11,dynamic_qr), single_scan=COALESCE($12,single_scan), face_mode=COALESCE($13,face_mode),
 		face_check=COALESCE($14,face_check), face_threshold=COALESCE($15,face_threshold), activation_hours=COALESCE($16,activation_hours),
 		transfer_allowed=COALESCE($17,transfer_allowed), no_face_entry=COALESCE($18,no_face_entry),
-		face_retention_days=COALESCE($19,face_retention_days), updated_at=now() WHERE id=$1`,
+		face_retention_days=COALESCE($19,face_retention_days), seat_select=COALESCE($20,seat_select), updated_at=now() WHERE id=$1`,
 		sale.ID, in.LayoutID, nt(in.SaleFrom, in.ClearFrom), nt(in.SaleTo, in.ClearTo), in.HoldMinutes, in.MaxPerOrder, in.RefundHours,
 		in.ServiceFee, in.TelegramDeliv, in.BoxOffice, in.DynamicQR, in.SingleScan, in.FaceMode, in.FaceCheck, in.FaceThreshold,
-		in.ActivationHrs, in.TransferOK, in.NoFaceEntry, in.FaceRetainDays)
+		in.ActivationHrs, in.TransferOK, in.NoFaceEntry, in.FaceRetainDays, in.SeatSelect)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -650,6 +651,7 @@ func (s *Server) deleteSaleFaces(w http.ResponseWriter, r *http.Request) {
 type ticketView struct {
 	ID          int64      `json:"id"`
 	Number      string     `json:"number"`
+	DrawNo      *int       `json:"draw_no"` // short number inside the match, for prize draws
 	ZoneKey     string     `json:"zone_key"`
 	ZoneName    string     `json:"zone_name"`
 	ZoneKind    string     `json:"zone_kind"`
@@ -671,7 +673,7 @@ type ticketView struct {
 
 func (s *Server) orderTickets(r *http.Request, orderID int64, l *tickets.Layout, prices []zonePrice, withToken bool) ([]ticketView, error) {
 	rows, err := s.DB.QueryContext(r.Context(), `SELECT id, number, zone_key, section_key, row_label, seat_no, gate, price, holder_name, status,
-		face_status, activated_at, transfer_sent_at, used_at, used_gate, holder_token FROM tickets WHERE order_id=$1 ORDER BY id`, orderID)
+		face_status, activated_at, transfer_sent_at, used_at, used_gate, holder_token, draw_no FROM tickets WHERE order_id=$1 ORDER BY id`, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -686,9 +688,14 @@ func (s *Server) orderTickets(r *http.Request, orderID int64, l *tickets.Layout,
 		var seat sql.NullInt64
 		var act, tr, used sql.NullTime
 		var tok string
+		var draw sql.NullInt64
 		if err := rows.Scan(&t.ID, &t.Number, &t.ZoneKey, &t.Section, &t.Row, &seat, &t.Gate, &t.Price, &t.Holder, &t.Status,
-			&t.FaceStatus, &act, &tr, &used, &t.UsedGate, &tok); err != nil {
+			&t.FaceStatus, &act, &tr, &used, &t.UsedGate, &tok, &draw); err != nil {
 			return nil, err
+		}
+		if draw.Valid {
+			n := int(draw.Int64)
+			t.DrawNo = &n
 		}
 		if seat.Valid {
 			n := int(seat.Int64)

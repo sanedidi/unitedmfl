@@ -244,6 +244,7 @@ function SaleSettings({ v, put }: { v: SaleView; put: (p: Record<string, unknown
           {num("refund_hours", tx("Qaytarish muddati"), tx("Match boshlanishidan oldin; keyin faqat admin"), tx("soat"))}
           {num("service_fee", tx("Xizmat haqi"), tx("Har bir chipta uchun"), tx("so‘m"))}
         </div>
+        {tog("seat_select", tx("Saytda joy tanlash"), tx("Yoqilsa — xaridor raqamlangan zonada qator va joyni sxemadan tanlaydi. O‘chiq bo‘lsa — faqat chipta turini (Oddiy / VIP) tanlaydi, joy erkin yoki avtomatik beriladi"))}
         {tog("telegram_delivery", tx("Telegram bot orqali yuborish"), tx("Xaridor botni ulasa — chipta va chek botga ham keladi"))}
         {tog("box_office", tx("Kassada sotuv (offline)"), tx("Stadion kassasida admin panel orqali naqd sotish"))}
       </div>
@@ -456,9 +457,9 @@ function OrderPage() {
           <div className="card">
             <div className="card-head"><h3>{tx("Chiptalar ({0})", data.tickets.length)}</h3><small className="muted">{tx("Har bir chipta — alohida QR")}</small></div>
             <div className="table-wrap"><table className="table">
-              <thead><tr><th>{tx("Chipta №")}</th><th>{tx("Zona")}</th><th>{tx("O‘rin")}</th><th>{tx("Egasi")}</th><th>{tx("Yuz")}</th><th>{tx("Holat")}</th></tr></thead>
+              <thead><tr><th>{tx("Chipta №")}</th><th>{tx("O‘yin №")}</th><th>{tx("Zona")}</th><th>{tx("O‘rin")}</th><th>{tx("Egasi")}</th><th>{tx("Yuz")}</th><th>{tx("Holat")}</th></tr></thead>
               <tbody>{data.tickets.map((t) => (
-                <tr key={t.id}><td><b className="mono small">{t.number}</b></td><td><span className={`tk-kind ${t.zone_kind}`}>{t.zone_name}</span></td>
+                <tr key={t.id}><td><b className="mono small">{t.number}</b></td><td><b className="mono">{t.draw_no ? `№ ${String(t.draw_no).padStart(3, "0")}` : "—"}</b></td><td><span className={`tk-kind ${t.zone_kind}`}>{t.zone_name}</span></td>
                   <td className="small">{t.section}{t.row ? tx(", {0}-qator", t.row) : ""}{t.seat ? tx(", {0}-o‘rin", t.seat) : t.row ? "" : tx(" · erkin")}</td>
                   <td>{t.holder_name || <span className="muted">—</span>}</td>
                   <td className="small">{t.face_status === "bound" ? tx("bog‘langan") : t.face_status === "document" ? tx("hujjat") : t.transfer_sent_at ? tx("havola yuborilgan") : "—"}</td>

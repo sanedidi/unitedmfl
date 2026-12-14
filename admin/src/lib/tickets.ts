@@ -263,7 +263,7 @@ export type ZonePrice = {
 };
 export type Sale = {
   id: number; match_id: number; layout_id: number | null; status: "draft" | "open" | "paused" | "closed"; sale_from: string | null; sale_to: string | null;
-  hold_minutes: number; max_per_order: number; refund_hours: number; service_fee: number; telegram_delivery: boolean; box_office: boolean;
+  hold_minutes: number; max_per_order: number; refund_hours: number; service_fee: number; telegram_delivery: boolean; box_office: boolean; seat_select: boolean;
   dynamic_qr: boolean; single_scan: boolean; face_mode: "off" | "vip" | "all"; face_check: "auto" | "manual"; face_threshold: number;
   activation_hours: number; transfer_allowed: boolean; no_face_entry: boolean; face_retention_days: number; opened_at: string | null; updated_at: string;
 };
@@ -271,7 +271,7 @@ export type MatchInfo = { id: number; title: string; stage: string; kickoff_at: 
 export type SaleView = { match: MatchInfo; sale: Sale | null; zones: ZonePrice[]; layout: LayoutView | null; revenue: number; daily: { day: string; count: number }[]; entry: Record<string, number>; gates: string[] };
 export type SaleRow = { match_id: number; title: string; stage: string; kickoff_at: string | null; venue: string; match_status: string; sale_id: number | null; status: string; sale_from: string | null; sale_to: string | null; zones: ZonePrice[]; revenue: number; sold: number; capacity: number };
 export type OrderRow = { id: number; number: string; created_at: string; paid_at: string | null; buyer_name: string; phone: string; match: string; match_id: number; items: { zone: string; qty: number }[]; total: number; refunded: number; provider: string; status: string; source: string; hold_until: string | null };
-export type TicketV = { id: number; number: string; zone_key: string; zone_name: string; zone_kind: string; section: string; row: string; seat: number | null; gate: string; price: number; holder_name: string; status: string; face_status: string; activated_at: string | null; transfer_sent_at: string | null; used_at: string | null; used_gate: string; perks: string[] };
+export type TicketV = { id: number; number: string; draw_no: number | null; zone_key: string; zone_name: string; zone_kind: string; section: string; row: string; seat: number | null; gate: string; price: number; holder_name: string; status: string; face_status: string; activated_at: string | null; transfer_sent_at: string | null; used_at: string | null; used_gate: string; perks: string[] };
 
 export const SALE_STATUS: Record<string, { label: string; tone: string }> = {
   none: { label: tx("Sotuv yo‘q"), tone: "" }, draft: { label: tx("Qoralama"), tone: "" }, open: { label: tx("Sotuvda"), tone: "ok" },

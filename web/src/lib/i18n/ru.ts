@@ -755,4 +755,8 @@ export const ru: Record<string, string> = {
   "{0} sektor · {1}-qator · {2}-joy": "Сектор {0} · ряд {1} · место {2}",
   "3. Erkin o‘rindiqli chiptalar": "3. Билеты со свободной рассадкой",
   "Hali joy tanlanmagan. Sxemadan sektorni, keyin joyni tanlang.": "Место ещё не выбрано. Выберите сектор на схеме, затем место.",
+  "O‘yin raqami": "Номер для розыгрыша",
+  "Saytda joy tanlash": "Выбор места на сайте",
+  "Yoqilsa — xaridor raqamlangan zonada qator va joyni sxemadan tanlaydi. O‘chiq bo‘lsa — faqat chipta turini (Oddiy / VIP) tanlaydi, joy erkin yoki avtomatik beriladi": "Включено — покупатель выбирает ряд и место на схеме в нумерованной зоне. Выключено — выбирает только тип билета (Обычный / VIP), место свободное или назначается автоматически",
+  "O‘yin №": "№ розыгрыша",
 };

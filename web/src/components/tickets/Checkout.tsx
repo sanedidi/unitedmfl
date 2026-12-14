@@ -61,7 +61,8 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
   useEffect(() => { onStep?.(step); window.scrollTo({ top: 0, behavior: "smooth" }); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zones = sale?.zones || [];
-  const sections = useMemo(() => (sale?.layout ? pickableSections(sale.layout, zones) : []), [sale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // seat picker only when the admin switched it on for this match
+  const sections = useMemo(() => (sale?.layout && sale.seat_select ? pickableSections(sale.layout, zones) : []), [sale]); // eslint-disable-line react-hooks/exhaustive-deps
   const seatZones = useMemo(() => new Set(zones.filter((z) => z.mode === "numbered" && sections.length > 0).map((z) => z.zone_key)), [zones, sections]);
   // tickets per zone: counters for free seating, picked seats for numbered zones
   const qty = useMemo(() => {

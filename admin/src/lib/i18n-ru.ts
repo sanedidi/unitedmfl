@@ -3705,4 +3705,7 @@ export const ru: Record<string, string> = {
   "Formatni tanlang": "Выберите формат",
   "Ertaga": "Завтра",
   "Kecha": "Вчера",
+  "Saytda joy tanlash": "Выбор места на сайте",
+  "Yoqilsa — xaridor raqamlangan zonada qator va joyni sxemadan tanlaydi. O‘chiq bo‘lsa — faqat chipta turini (Oddiy / VIP) tanlaydi, joy erkin yoki avtomatik beriladi": "Включено — покупатель выбирает ряд и место на схеме в нумерованной зоне. Выключено — выбирает только тип билета (Обычный / VIP), место свободное или назначается автоматически",
+  "O‘yin №": "№ розыгрыша",
 };

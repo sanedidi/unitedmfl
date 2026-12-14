@@ -15,11 +15,11 @@ export type ZoneOffer = {
 export type PublicSale = {
   match: MatchBrief; status: "none" | "soon" | "open" | "paused" | "closed" | "sold_out"; sale_from: string | null; sale_to: string | null;
   zones: ZoneOffer[]; layout: Layout | null; max_per_order: number; hold_minutes: number; refund_hours: number; service_fee: number;
-  face_mode: "off" | "vip" | "all"; providers: string[]; telegram_delivery: boolean;
+  face_mode: "off" | "vip" | "all"; providers: string[]; telegram_delivery: boolean; seat_select?: boolean;
 };
 export type MatchBrief = { id: number; title: string; stage: string; kickoff_at: string | null; venue: string; status: string };
 export type TicketV = {
-  id: number; number: string; zone_key: string; zone_name: string; zone_kind: "oddiy" | "vip"; section: string; row: string; seat: number | null; gate: string;
+  id: number; number: string; draw_no?: number | null; zone_key: string; zone_name: string; zone_kind: "oddiy" | "vip"; section: string; row: string; seat: number | null; gate: string;
   price: number; holder_name: string; status: string; face_status: "none" | "bound" | "document"; activated_at: string | null; transfer_sent_at: string | null;
   used_at: string | null; used_gate: string; holder_token?: string; perks: string[] | null;
 };

@@ -84,6 +84,7 @@ export function ETicket({ t, match, qr, foot }: { t: TicketV; match: MatchBrief;
         {qr}
         <dl>
           <div><dt>{tx("Chipta egasi")}</dt><dd>{t.holder_name || "—"}</dd></div>
+          {t.draw_no ? <div><dt>{tx("O‘yin raqami")}</dt><dd className="mono tk-draw">№ {String(t.draw_no).padStart(3, "0")}</dd></div> : null}
           <div><dt>{tx("Chipta №")}</dt><dd className="mono">{t.number}</dd></div>
           <div><dt>{tx("Narx")}</dt><dd>{fmtSum(t.price)}</dd></div>
         </dl>

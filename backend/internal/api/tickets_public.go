@@ -52,6 +52,7 @@ type publicSale struct {
 	FaceMode    string         `json:"face_mode"`
 	Providers   []string       `json:"providers"`
 	Telegram    bool           `json:"telegram_delivery"`
+	SeatSelect  bool           `json:"seat_select"`
 }
 
 func (s *Server) publicMatchTickets(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +111,7 @@ func (s *Server) publicMatchTickets(w http.ResponseWriter, r *http.Request) {
 	out.SaleFrom, out.SaleTo = sale.SaleFrom, sale.SaleTo
 	out.MaxPerOrder, out.HoldMinutes, out.RefundHours = sale.MaxPerOrder, sale.HoldMinutes, sale.RefundHours
 	out.ServiceFee, out.FaceMode, out.Telegram = sale.ServiceFee, sale.FaceMode, sale.TelegramDeliv
+	out.SeatSelect = sale.SeatSelect
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, 200, out)
 }
@@ -124,7 +126,7 @@ func (s *Server) publicMatchSeats(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string][]string{"unavailable": {}}
 	sale, err := s.saleByMatch(r.Context(), s.DB, id, false)
-	if err != nil || sale.Status == "draft" || sale.LayoutID == nil {
+	if err != nil || sale.Status == "draft" || sale.LayoutID == nil || !sale.SeatSelect {
 		httpx.JSON(w, 200, out)
 		return
 	}

@@ -311,3 +311,6 @@
   .sp-mob { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { .sp-sheet { animation: none; } .sp-seat { transition: none; } }
+
+/* short per-match ticket number for prize draws */
+.tk-draw { font-size: 20px; font-weight: 700; letter-spacing: .02em; }
