@@ -4,7 +4,7 @@ import { layoutBox, sectionMatrix, sectionSize, seatPaths, type Layout, type Zon
 
 import { useT } from "@/lib/i18n";
 /** Read-only stadium map for the checkout: sections coloured by zone, click a section to pick its zone. */
-export function StadiumMap({ layout, offers, selected, onPick }: { layout: Layout; offers: ZoneOffer[]; selected: Set<string>; onPick?: (zone: string) => void }) {
+export function StadiumMap({ layout, offers, selected, onPick }: { layout: Layout; offers: ZoneOffer[]; selected: Set<string>; onPick?: (zone: string, section: string) => void }) {
   const tx = useT();
   const box = useMemo(() => layoutBox(layout), [layout]);
   const byZone = useMemo(() => Object.fromEntries(offers.map((o) => [o.zone_key, o])), [offers]);
@@ -38,9 +38,9 @@ export function StadiumMap({ layout, offers, selected, onPick }: { layout: Layou
             <title>{`${s.name}${zonesHere.map((z) => byZone[z] ? ` · ${byZone[z].title}${byZone[z].left === 0 ? tx(" (sotilgan)") : ""}` : "").join("")}`}</title>
             <g transform={`matrix(${m.join(" ")})`}>
               <rect x={-4} y={-4} width={w + 8} height={h + 8} rx={4} fill={anyOn ? "rgba(145,218,39,.18)" : "transparent"} stroke={anyOn ? "#76B91A" : "transparent"} strokeWidth={1.5}
-                onClick={() => main && main.left > 0 && onPick?.(s.zone)} />
+                onClick={() => main && main.left > 0 && onPick?.(s.zone, s.key)} />
               {zonesHere.map((z) => (
-                <path key={z} d={paths[z]} fill={fillOf(z)} onClick={() => byZone[z] && byZone[z].left > 0 && onPick?.(z)}>
+                <path key={z} d={paths[z]} fill={fillOf(z)} onClick={() => byZone[z] && byZone[z].left > 0 && onPick?.(z, s.key)}>
                   {z !== s.zone && byZone[z] && <title>{`${s.name} · ${byZone[z].title}`}</title>}
                 </path>
               ))}

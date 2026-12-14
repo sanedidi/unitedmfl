@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Clock, Info, Lock, Minus, Plus, Shield } from "./ui";
 import { StadiumMap, zoneTint } from "./StadiumMap";
+import { SeatPicker, parseSeat, pickableSections } from "./SeatPicker";
 import { PROVIDERS, TicketApiError, fmtSum, tapi, type PublicSale, type ZoneOffer } from "@/lib/tickets";
 import { fmtDate, fmtTime } from "@/lib/format";
 
@@ -31,7 +32,7 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
   const router = useRouter();
   const [sale, setSale] = useState<PublicSale | null>(null);
   const [err, setErr] = useState("");
-  const [qty, setQty] = useState<Record<string, number>>({});
+  const [freeQty, setQty] = useState<Record<string, number>>({});
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("+998 ");
@@ -43,12 +44,32 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
   const [agree, setAgree] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // seat picker: chosen seat ids (numbered zones), seats others hold, the open section
+  const [picked, setPicked] = useState<{ id: string; zone: string }[]>([]);
+  const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
+  const [activeSec, setActiveSec] = useState("");
 
+  const loadSeats = () => tapi<{ unavailable: string[] }>("GET", `/matches/${matchId}/tickets/seats`).then((r) => {
+    const u = new Set(r.unavailable || []);
+    setUnavailable(u);
+    setPicked((p) => p.filter((x) => !u.has(x.id)));
+  }).catch(() => { /* the map still works without it; the order call re-checks */ });
   const load = () => tapi<PublicSale>("GET", `/matches/${matchId}/tickets`).then((s) => { setSale(s); setProvider((p) => p || s.providers[0] || ""); }).catch((e) => setErr(e.message));
-  useEffect(() => { load(); }, [matchId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); loadSeats(); }, [matchId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // seats sell while the buyer is choosing: refresh every 30 s on the first step
+  useEffect(() => { if (step !== 1) return; const t = window.setInterval(loadSeats, 30000); return () => window.clearInterval(t); }, [step, matchId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onStep?.(step); window.scrollTo({ top: 0, behavior: "smooth" }); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zones = sale?.zones || [];
+  const sections = useMemo(() => (sale?.layout ? pickableSections(sale.layout, zones) : []), [sale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seatZones = useMemo(() => new Set(zones.filter((z) => z.mode === "numbered" && sections.length > 0).map((z) => z.zone_key)), [zones, sections]);
+  // tickets per zone: counters for free seating, picked seats for numbered zones
+  const qty = useMemo(() => {
+    const q: Record<string, number> = {};
+    for (const [k, v] of Object.entries(freeQty)) if (!seatZones.has(k)) q[k] = v;
+    for (const p of picked) q[p.zone] = (q[p.zone] || 0) + 1;
+    return q;
+  }, [freeQty, picked, seatZones]);
   const count = Object.values(qty).reduce((a, b) => a + b, 0);
   const max = sale?.max_per_order || 10;
   const fee = (sale?.service_fee || 0) * count;
@@ -59,6 +80,18 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
     const others = count - (q[z.zone_key] || 0);
     return { ...q, [z.zone_key]: Math.max(0, Math.min(n, z.left, max - others)) };
   });
+  const toggleSeat = (id: string, zone: string) => {
+    if (picked.some((p) => p.id === id)) { setPicked((p) => p.filter((x) => x.id !== id)); return; }
+    if (count >= max) { alertMsg(tx("Bitta buyurtmada {0} tagacha chipta", max)); return; }
+    const z = zones.find((x) => x.zone_key === zone);
+    if (!z || picked.filter((p) => p.zone === zone).length >= z.left) return;
+    setPicked((p) => [...p, { id, zone }]);
+  };
+  const seatText = (zone: string) => {
+    const byRow = new Map<string, number[]>();
+    for (const p of picked.filter((x) => x.zone === zone)) { const s = parseSeat(p.id); const k = `${s.sec}|${s.row}`; byRow.set(k, [...(byRow.get(k) || []), s.n]); }
+    return [...byRow].map(([k, ns]) => { const [sec, row] = k.split("|"); const name = sections.find((x) => x.s.key === sec)?.s.name || sec; return tx("{0} sektor · {1}-qator · {2}-joy", name, row, ns.sort((a, b) => a - b).join(", ")); }).join("; ");
+  };
 
   if (err) return <div className="tk-alert danger">{err}</div>;
   if (!sale) return <div className="tk-skel" aria-busy="true">{tx("Yuklanmoqda…")}</div>;
@@ -83,6 +116,7 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
     try {
       const items = zones.filter((z) => (qty[z.zone_key] || 0) > 0).map((z) => ({
         zone: z.zone_key, qty: qty[z.zone_key],
+        ...(seatZones.has(z.zone_key) ? { seats: picked.filter((p) => p.zone === z.zone_key).map((p) => p.id) } : {}),
         ...(z.named ? { holders: Array.from({ length: qty[z.zone_key] }, (_, i) => (i === 0 && selfHolder ? name : (holders[z.zone_key] || [])[i] || "").trim()) } : {}),
       }));
       const o = await tapi<{ access_token: string }>("POST", "/ticket-orders", { match_id: matchId, items, buyer_name: name.trim(), phone, email: email.trim(), telegram, agree });
@@ -94,7 +128,7 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
       if (e instanceof TicketApiError) {
         setFields(e.fields);
         setErr("");
-        if (e.status === 409) { load(); setStep(1); }
+        if (e.status === 409) { load(); loadSeats(); setStep(1); }
         alertMsg(e.message);
       }
       setBusy(false);
@@ -104,10 +138,10 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
   const summary = (
     <aside className="tk-aside card card-pad">
       <h2 className="h4">{tx("Buyurtma")}</h2>
-      {count === 0 ? <p className="muted tk-small">{tx("Hali chipta tanlanmagan. Sxemadan sektorni yoki pastdagi kartochkani tanlang.")}</p> : (
+      {count === 0 ? <p className="muted tk-small">{sections.length ? tx("Hali joy tanlanmagan. Sxemadan sektorni, keyin joyni tanlang.") : tx("Hali chipta tanlanmagan. Sxemadan sektorni yoki pastdagi kartochkani tanlang.")}</p> : (
         <div className="tk-lines">
           {zones.filter((z) => qty[z.zone_key]).map((z) => (
-            <div key={z.zone_key} className="tk-line"><span>{z.title} × {qty[z.zone_key]}<small>{z.mode === "numbered" ? tx("eng yaxshi bo‘sh o‘rin beriladi") : tx("erkin o‘rindiq")}</small></span><b>{fmtSum(z.price * qty[z.zone_key])}</b></div>
+            <div key={z.zone_key} className="tk-line"><span>{z.title} × {qty[z.zone_key]}<small>{seatZones.has(z.zone_key) ? seatText(z.zone_key) : z.mode === "numbered" ? tx("eng yaxshi bo‘sh o‘rin beriladi") : tx("erkin o‘rindiq")}</small></span><b>{fmtSum(z.price * qty[z.zone_key])}</b></div>
           ))}
           <div className="tk-line"><span>{tx("Xizmat haqi")}</span><b>{fmtSum(fee)}</b></div>
         </div>
@@ -134,17 +168,30 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
             {sale.layout && (
               <section className="card card-pad">
                 <div className="tk-head"><h2 className="h4">{tx("1. Zonani tanlang")}</h2><small className="muted">{tx("Sxemadagi sektorni yoki pastdagi kartochkani bosing")}</small></div>
-                <StadiumMap layout={sale.layout} offers={zones} selected={selected} onPick={(k) => { const z = zones.find((x) => x.zone_key === k); if (z && !qty[k]) set(z, 1); }} />
+                <StadiumMap layout={sale.layout} offers={zones} selected={selected} onPick={(k, sec) => {
+                  if (seatZones.has(k)) {
+                    if (sections.some((x) => x.s.key === sec)) setActiveSec(sec);
+                    document.getElementById("tk-seats")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    return;
+                  }
+                  const z = zones.find((x) => x.zone_key === k); if (z && !qty[k]) set(z, 1);
+                }} />
                 <div className="tk-legend">
                   {zones.map((z) => <span key={z.zone_key}><i style={{ background: zoneTint(z) }} />{z.title} · {fmtSum(z.price)}</span>)}
                   <span><i className="on" />{tx("Tanlangan")}</span><span><i className="off" />{tx("Sotilgan")}</span>
                 </div>
               </section>
             )}
-            <section>
-              <div className="tk-head"><h2 className="h4">{tx("2. Chipta turi va soni")}</h2><small className="muted">{tx("Bitta buyurtmada {0} tagacha chipta", max)}</small></div>
+            {sale.layout && sections.length > 0 && (
+              <div id="tk-seats">
+                <SeatPicker layout={sale.layout} offers={zones} unavailable={unavailable} picked={picked.map((p) => p.id)} sections={sections}
+                  onToggle={toggleSeat} active={activeSec || sections[0].s.key} onActive={setActiveSec} />
+              </div>
+            )}
+            {zones.some((z) => !seatZones.has(z.zone_key)) && <section>
+              <div className="tk-head"><h2 className="h4">{sections.length > 0 ? tx("3. Erkin o‘rindiqli chiptalar") : tx("2. Chipta turi va soni")}</h2><small className="muted">{tx("Bitta buyurtmada {0} tagacha chipta", max)}</small></div>
               <div className="tk-cards">
-                {zones.map((z) => {
+                {zones.filter((z) => !seatZones.has(z.zone_key)).map((z) => {
                   const q = qty[z.zone_key] || 0, sold = z.left === 0;
                   return (
                     <div key={z.zone_key} className={`tk-type${z.kind === "vip" ? " vip" : ""}${q ? " on" : ""}${sold ? " sold" : ""}`} onClick={() => !q && !sold && set(z, 1)}>
@@ -171,7 +218,7 @@ export function Checkout({ matchId, onStep }: { matchId: number; onStep?: (s: 1 
                   );
                 })}
               </div>
-            </section>
+            </section>}
             <div className="tk-alert"><Shield size={18} />{" "}{tx("Chiptalar elektron: to‘lovdan so‘ng QR-kodli chipta va chek SMS")}{sale.telegram_delivery ? tx(" va Telegram") : ""}{" "}{tx("orqali yuboriladi. Qaytarish — o‘yin boshlanishidan {0} soat oldingacha.", sale.refund_hours)}</div>
           </>
         ) : (

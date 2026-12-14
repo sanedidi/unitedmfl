@@ -25,6 +25,7 @@ import (
 
 func (s *Server) mountTicketsPublic(r chi.Router) {
 	r.Get("/matches/{id}/tickets", s.publicMatchTickets)
+	r.Get("/matches/{id}/tickets/seats", s.publicMatchSeats)
 	r.With(s.contactLimiter.Middleware).Post("/ticket-orders", s.publicCreateOrder)
 	r.Get("/ticket-orders/{token}", s.publicOrder)
 	r.Post("/ticket-orders/{token}/pay", s.publicPayOrder)
@@ -113,6 +114,59 @@ func (s *Server) publicMatchTickets(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, 200, out)
 }
 
+// publicMatchSeats lists the seats of numbered sections that can't be bought:
+// sold or held by another order, or blocked in the layout.
+func (s *Server) publicMatchSeats(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	out := map[string][]string{"unavailable": {}}
+	sale, err := s.saleByMatch(r.Context(), s.DB, id, false)
+	if err != nil || sale.Status == "draft" || sale.LayoutID == nil {
+		httpx.JSON(w, 200, out)
+		return
+	}
+	l, err := s.saleLayout(r.Context(), s.DB, sale)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	rows, err := s.DB.QueryContext(r.Context(), `SELECT seat_id FROM tickets WHERE sale_id=$1 AND seat_id IS NOT NULL AND status IN ('pending','active','used')`, sale.ID)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sid string
+		if err := rows.Scan(&sid); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		out["unavailable"] = append(out["unavailable"], sid)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	for _, st := range l.Stands {
+		for _, sec := range st.Sections {
+			if sec.SeatMode != "numbered" {
+				continue
+			}
+			for _, row := range sec.Rows {
+				for _, n := range row.Blocked {
+					out["unavailable"] = append(out["unavailable"], tickets.SeatID(sec.Key, row.Label, n))
+				}
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, 200, out)
+}
+
 func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		MatchID  int64       `json:"match_id"`
@@ -144,7 +198,10 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		bad["agree"] = "Oferta shartlariga rozilik kerak"
 	}
 	for _, it := range in.Items {
-		it.Seats = nil // the site doesn't pick seats (best free seats are assigned)
+		// explicit seats come from the seat picker; without them the best free seats are assigned
+		if len(it.Seats) > 0 && (len(it.Seats) != it.Qty || len(it.Seats) > 50) {
+			bad["seats"] = "O‘rinlar soni chiptalar soniga teng emas"
+		}
 		for _, h := range it.Holders {
 			if len(h) > 120 {
 				bad["holders"] = "Ism juda uzun"
@@ -154,9 +211,6 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if len(bad) > 0 {
 		httpx.Fail(w, r, httpx.Validation(bad))
 		return
-	}
-	for i := range in.Items {
-		in.Items[i].Seats = nil
 	}
 	co, err := s.createOrder(r.Context(), newOrder{MatchID: in.MatchID, Items: in.Items, Name: in.Name, Phone: phone, Email: in.Email,
 		Telegram: in.Telegram, Source: "site"})
