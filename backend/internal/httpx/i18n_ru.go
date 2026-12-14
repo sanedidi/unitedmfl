@@ -542,7 +542,7 @@ var ruMessages = map[string]string{
 	"1 dan 30 gacha topshiriq bo‘lsin":                                             "Должно быть от 1 до 30 заданий",
 	"Nomi 1–80 belgi":                                                              "Название: 1–80 символов",
 	"Qisqa nomi 20 belgidan oshmasin":                                              "Короткое название — не более 20 символов",
-	"Izoh 1000 belgidan oshmasin":                                                  "Описание — не более 1000 символов",
+	"Izoh 5000 belgidan oshmasin":                                                  "Описание — не более 5000 символов",
 	"Bosqich 1–9":                                                                  "Этап: 1–9",
 	"Homiy nomi 20 belgidan oshmasin":                                              "Название спонсора — не более 20 символов",
 	"Raqib raqami 0–9":                                                             "Номер соперника: 0–9",

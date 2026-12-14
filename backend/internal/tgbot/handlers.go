@@ -559,9 +559,67 @@ func (b *Bot) period(ctx context.Context, op *operator, chatID int64, msgID int,
 // ---------- screens ----------
 
 func (b *Bot) sendText(ctx context.Context, chatID int64, text string, markup any) {
-	if _, err := b.tg.send(ctx, chatID, text, markup); err != nil {
-		slog.Warn("telegram send", "err", err)
+	parts := splitMessage(text, maxMessageRunes)
+	for i, part := range parts {
+		var m any // the keyboard goes with the last part only
+		if i == len(parts)-1 {
+			m = markup
+		}
+		if _, err := b.tg.send(ctx, chatID, part, m); err != nil {
+			slog.Warn("telegram send", "err", err)
+			return
+		}
 	}
+}
+
+// maxMessageRunes keeps each part under Telegram's 4096-character limit with
+// room for emoji, which count as two characters there.
+const maxMessageRunes = 3800
+
+// splitMessage cuts text into parts of at most limit runes, preferring line
+// breaks, then spaces. It never cuts inside an HTML entity (&amp;) or tag, so
+// every part stays valid for parse_mode=HTML as long as tags do not span lines.
+func splitMessage(text string, limit int) []string {
+	var parts []string
+	r := []rune(text)
+	for len(r) > limit {
+		cut := -1
+		for i := limit; i > limit/2; i-- {
+			if r[i] == '\n' {
+				cut = i
+				break
+			}
+		}
+		if cut < 0 {
+			for i := limit; i > limit/2; i-- {
+				if r[i] == ' ' {
+					cut = i
+					break
+				}
+			}
+		}
+		if cut < 0 {
+			cut = limit
+		}
+		// step back out of an entity or a tag that the cut would split
+		for i := cut - 1; i >= 0 && i > cut-12; i-- {
+			if r[i] == ';' || r[i] == '>' || r[i] == ' ' || r[i] == '\n' {
+				break
+			}
+			if r[i] == '&' || r[i] == '<' {
+				cut = i
+				break
+			}
+		}
+		if p := strings.TrimRight(string(r[:cut]), " \n"); p != "" {
+			parts = append(parts, p)
+		}
+		r = []rune(strings.TrimLeft(string(r[cut:]), " \n"))
+	}
+	if len(r) > 0 || len(parts) == 0 {
+		parts = append(parts, string(r))
+	}
+	return parts
 }
 
 // show edits msgID, or sends a new message when msgID is 0.

@@ -1046,8 +1046,8 @@ func validateTemplate(items []media.Item, st media.Settings, cycle int) map[stri
 			f[key+".title"] = "Nomi 1–80 belgi"
 		case utf8.RuneCountInString(it.Short) > 20:
 			f[key+".short"] = "Qisqa nomi 20 belgidan oshmasin"
-		case utf8.RuneCountInString(it.Description) > 1000:
-			f[key+".description"] = "Izoh 1000 belgidan oshmasin"
+		case utf8.RuneCountInString(it.Description) > 5000:
+			f[key+".description"] = "Izoh 5000 belgidan oshmasin"
 		case it.Stage < 1 || it.Stage > 9:
 			f[key+".stage"] = "Bosqich 1–9"
 		case utf8.RuneCountInString(it.Sponsor) > 20:
@@ -1253,8 +1253,8 @@ func trimInput(in *media.TaskInput) map[string]any {
 	if utf8.RuneCountInString(in.Short) > 20 {
 		f["short"] = "Qisqa nomi 20 belgidan oshmasin"
 	}
-	if utf8.RuneCountInString(in.Description) > 1000 {
-		f["description"] = "Izoh 1000 belgidan oshmasin"
+	if utf8.RuneCountInString(in.Description) > 5000 {
+		f["description"] = "Izoh 5000 belgidan oshmasin"
 	}
 	if in.Stage < 1 || in.Stage > 9 {
 		f["stage"] = "Bosqich 1–9"
