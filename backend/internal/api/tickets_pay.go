@@ -49,10 +49,13 @@ func (s *Server) clickCheckoutURL(orderID, total int64, ret string) string {
 	q := url.Values{}
 	q.Set("service_id", s.Cfg.ClickServiceID)
 	q.Set("merchant_id", s.Cfg.ClickMerchantID)
-	q.Set("amount", strconv.FormatInt(total, 10))
+	if s.Cfg.ClickMerchantUserID != "" {
+		q.Set("merchant_user_id", s.Cfg.ClickMerchantUserID)
+	}
+	q.Set("amount", strconv.FormatInt(total, 10)+".00") // Click expects N.NN
 	q.Set("transaction_param", strconv.FormatInt(orderID, 10))
 	q.Set("return_url", ret)
-	return "https://my.click.uz/services/pay?" + q.Encode()
+	return "https://my.click.uz/services/pay/?" + q.Encode()
 }
 
 // ---------- Payme ----------
