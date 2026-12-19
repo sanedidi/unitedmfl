@@ -128,6 +128,17 @@ var cardShort = map[string]string{
 	"plus": "+1", "freeze": "🧊 Muzlatish", "penalty": "🎯 Penalti", "blank": "⬜ Bo‘sh",
 }
 
+// cardTaken: the card came up in the other half (for either team). The match has
+// one deck, so it is not offered again.
+func (d *matchDetail) cardTaken(half int, code string) bool {
+	for i := range d.Cards {
+		if d.Cards[i].Half != half && d.Cards[i].Card == code {
+			return true
+		}
+	}
+	return false
+}
+
 // cardOf is the card a team got in a half.
 func (d *matchDetail) cardOf(half int, side string) *card {
 	for i := range d.Cards {

@@ -399,6 +399,9 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 		sb.WriteString(tr(ctx, "\nKartalar tanlandi — «Ekranga chiqarish» ni bosing."))
 	default:
 		sb.WriteString(tr(ctx, "\nHar bir jamoa qaysi kartani olganini tanlang."))
+		if half == 2 {
+			sb.WriteString(tr(ctx, "\n1-taymda chiqqan kartalar ko‘rsatilmaydi."))
+		}
 	}
 
 	rows := [][]button{}
@@ -411,13 +414,22 @@ func cardsScreen(ctx context.Context, d *matchDetail, now time.Time) (string, *i
 		c := d.cardOf(half, side)
 		var row []button
 		for _, code := range cardCodes {
+			if d.cardTaken(half, code) {
+				continue
+			}
 			t := tr(ctx, cardShort[code])
 			if c != nil && c.Card == code {
 				t = "✅ " + t
 			}
 			row = append(row, button{Text: t, Data: fmt.Sprintf("C:%d:%s:%s", m.ID, sc, code)})
 		}
-		rows = append(rows, row[:2], row[2:])
+		for len(row) > 2 {
+			rows = append(rows, row[:2])
+			row = row[2:]
+		}
+		if len(row) > 0 {
+			rows = append(rows, row)
+		}
 	}
 	// a «Penalti» card: the operator answers whether it went in (a goal is +1)
 	for _, side := range []string{"home", "away"} {

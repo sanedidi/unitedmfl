@@ -420,6 +420,19 @@ func TestMatchRules(t *testing.T) {
 	if st := get(); st.Running || st.Offset != 1620 || st.ScStage != "pick" || st.ScHalf != 2 {
 		t.Fatalf("second half break: %+v", st)
 	}
+	// one deck per match: the 1st half cards («+1», «Penalti») are gone for both teams
+	for _, side := range []string{"home", "away"} {
+		for _, k := range []string{"plus", "penalty"} {
+			if c, _ := call("PUT", "/cards", map[string]any{"side": side, "card": k}); c != 409 {
+				t.Fatalf("a 1st half card came up again: %s %s: %d", side, k, c)
+			}
+		}
+	}
+	for side, k := range map[string]string{"home": "freeze", "away": "blank"} {
+		if c, out := call("PUT", "/cards", map[string]any{"side": side, "card": k}); c != 200 {
+			t.Fatalf("a card that is left: %s %s: %d %v", side, k, c, out)
+		}
+	}
 
 	// the stadium screen lists the match of the day
 	req := httptest.NewRequest("GET", "/api/v1/board?venue=Rules+arena+"+sfx, nil)

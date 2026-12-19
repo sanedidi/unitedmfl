@@ -506,6 +506,9 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
   const redAt = h - redMin * 60;
   const cards = (d.cards || []).filter((c) => c.half === (m.sc_stage ? m.sc_half || half : half));
   const cardOf = (side: "home" | "away") => cards.find((c) => c.side === side);
+  // one deck per match: a card that came up in the other half (for either team) is not offered again
+  const pickHalf = m.sc_half || half;
+  const left = (Object.keys(CARD_LABEL) as SecretCard[]).filter((k) => !(d.cards || []).some((c) => c.half !== pickHalf && c.card === k));
   const stage = m.sc_stage || "";
   const cardDone = (m.sc_half || 0) >= half && !stage;
   const showCards = cardAt > 0 && (stage || cards.length > 0 || t >= cardAt - 60);
@@ -552,7 +555,7 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
                   </div>
                   {stage === "pick" ? (
                     <div className="seg" style={{ width: "100%", flexWrap: "wrap" }}>
-                      {(Object.keys(CARD_LABEL) as SecretCard[]).map((k) => (
+                      {left.map((k) => (
                         <button key={k} style={{ flex: "1 1 45%", padding: "10px 0" }} aria-pressed={c?.card === k}
                           onClick={() => rule("/cards", { half: m.sc_half || half, side, card: c?.card === k ? "" : k }, undefined, "put")}>
                           {CARD_ICON[k]} {CARD_LABEL[k]}
@@ -579,6 +582,7 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
                 </div>
               );
             })}
+            {stage === "pick" && pickHalf === 2 && <div className="small muted">{tx("1-taymda chiqqan kartalar ko‘rsatilmaydi.")}</div>}
             {stage === "pick" && (
               <button className="btn btn-lg btn-block btn-primary" disabled={!cardOf("home") || !cardOf("away")} onClick={() => rule("/cards/show", {}, tx("Kartalar ekranga chiqarildi"))}>
                 📺 {tx("Ekranga chiqarish")}

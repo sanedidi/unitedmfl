@@ -600,6 +600,7 @@ var ruMessages = map[string]string{
 	"Avval ikkala jamoaga karta tanlang":                                         "Сначала выберите карту для обеих команд",
 	"Click ball faqat taym davomida":                                             "Click ball — только во время тайма",
 	"pause yoki resume":                                                          "pause или resume",
+	"Bu karta boshqa taymda chiqqan — qolgan kartalardan tanlang":                "Эта карта уже выпала в другом тайме — выберите из оставшихся",
 	"plus, freeze, penalty yoki blank":                                           "plus, freeze, penalty или blank",
 	"1 yoki 2":                                                                   "1 или 2",
 	"1, 2 yoki 3":                                                                "1, 2 или 3",

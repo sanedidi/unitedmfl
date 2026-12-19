@@ -332,6 +332,7 @@ var ru = map[string]string{
 	"✅ gol (+1)":                             "✅ гол (+1)",
 	"❌ o‘tmadi":                              "❌ не забит",
 	"\nKartalar tanlandi — «Ekranga chiqarish» ni bosing.": "\nКарты выбраны — нажмите «Вывести на экран».",
+	"\n1-taymda chiqqan kartalar ko‘rsatilmaydi.":          "\nКарты, выпавшие в 1-м тайме, не показываются.",
 	"\nHar bir jamoa qaysi kartani olganini tanlang.":      "\nВыберите, какую карту получила каждая команда.",
 	"📺 Ekranga chiqarish (2 video)":                        "📺 Вывести на экран (2 видео)",
 	"🔁 Videolarni qayta ko‘rsatish":                        "🔁 Показать видео ещё раз",

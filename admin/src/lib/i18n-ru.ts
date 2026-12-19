@@ -3265,6 +3265,7 @@ export const ru: Record<string, string> = {
   "Yangi mavsum: 20": "Новый сезон: 20",
   "Secret card daqiqasi": "Минута Secret card",
   "Har taymning shu daqiqasida taymer to‘xtaydi; 0 — o‘chiq": "На этой минуте каждого тайма таймер останавливается; 0 — выкл.",
+  "1-taymda chiqqan kartalar ko‘rsatilmaydi.": "Карты, выпавшие в 1-м тайме, не показываются.",
   "Click ball, oxirgi daqiqalar": "Click ball, последние минуты",
   "Shu daqiqalarda har bir gol 2 gol; 0 — o‘chiq": "В эти минуты каждый гол = 2; 0 — выкл.",
   "+1 O‘yinchi": "+1 игрок",

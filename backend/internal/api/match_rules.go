@@ -6,6 +6,8 @@ package api
 //   - Secret cards: at matches.card_minute (7:00) of each half the clock stops
 //     by itself (sc_stage 'pick'). The operator picks one card for each team,
 //     shows the card videos on the big screen ('show') and resumes the clock.
+//     The match has one deck: a card picked in one half (by either team) never
+//     comes up in the other half.
 //   - Red ball: in the last matches.red_ball_minutes (3) of each half a red ball
 //     is thrown onto the pitch and every goal counts twice (match_events.value).
 //
@@ -267,6 +269,19 @@ func (s *Server) putCard(w http.ResponseWriter, r *http.Request) {
 	half := in.Half
 	if half == 0 {
 		half = halfOfPeriod(period)
+	}
+	// one deck per match: a card that came up in the other half is gone
+	if in.Card != "" {
+		var taken bool
+		if err := s.DB.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM match_cards WHERE match_id=$1 AND half<>$2 AND card=$3)`,
+			id, half, in.Card).Scan(&taken); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		if taken {
+			httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "card_taken", "Bu karta boshqa taymda chiqqan — qolgan kartalardan tanlang"))
+			return
+		}
 	}
 	// a «Penalti» card that is removed or changed takes its penalty answer
 	// (and the goal it added) with it
