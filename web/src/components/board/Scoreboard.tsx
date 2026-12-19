@@ -721,9 +721,9 @@ function MiniScore({ m, extra }: { m: Match; extra?: string }) {
   return (
     <div className="tb-mini">
       <TeamCrest team={m.home} size={72} />
-      <span className="tb-mini-n">{m.home?.short_name || m.home?.name || tx("Aniqlanmagan")}</span>
+      <span className="tb-mini-n">{m.home?.name || tx("Aniqlanmagan")}</span>
       <span className="tb-mini-s">{m.home_score ?? 0} : {m.away_score ?? 0}</span>
-      <span className="tb-mini-n">{m.away?.short_name || m.away?.name || tx("Aniqlanmagan")}</span>
+      <span className="tb-mini-n">{m.away?.name || tx("Aniqlanmagan")}</span>
       <TeamCrest team={m.away} size={72} />
       {extra && <span className="tb-mini-x">{extra}</span>}
     </div>

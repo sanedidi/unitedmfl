@@ -109,8 +109,9 @@ html.tb-on, html.tb-on body { overflow: hidden; background: #0b0d10; }
 .tb-count-sub { font: 700 56px/1 var(--disp); color: var(--n400); }
 @keyframes tb-pop { 0% { transform: scale(1.12); opacity: .6; } 30% { transform: scale(1); opacity: 1; } }
 .tb-mini { display: flex; align-items: center; gap: 28px; padding: 16px 36px; margin-top: 16px; border-radius: 8px; background: var(--n900); }
-.tb-mini-n { font: 700 40px/1 var(--disp); }
-.tb-mini-s { font: 800 56px/1 var(--disp); color: var(--lime); font-variant-numeric: tabular-nums; }
+/* full team names: a long one wraps instead of pushing the score off the screen */
+.tb-mini-n { font: 700 40px/1.05 var(--disp); max-width: 600px; text-align: center; text-wrap: balance; }
+.tb-mini-s { flex: none; white-space: nowrap; font: 800 56px/1 var(--disp); color: var(--lime); font-variant-numeric: tabular-nums; }
 .tb-mini-x { font: 700 40px/1 var(--disp); color: var(--n500); }
 
 /* GOL! */
