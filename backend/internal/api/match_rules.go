@@ -369,7 +369,7 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	// «the ball is in play»: the POWER BALL pause (if any) ends and the clock runs again
+	// «the ball is in play»: the CLICK BALL pause (if any) ends and the clock runs again
 	res, err := s.DB.ExecContext(r.Context(), `UPDATE matches SET
 		red_ball_ack_half = CASE WHEN period='1H' THEN 1 ELSE 2 END,
 		red_pause_half = CASE WHEN period='1H' THEN 1 ELSE 2 END,
@@ -382,7 +382,7 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "red_ball", "Power ball faqat taym davomida"))
+		httpx.Fail(w, r, httpx.NewError(http.StatusConflict, "red_ball", "Click ball faqat taym davomida"))
 		return
 	}
 	s.audit(r, "red_ball", "match", id, nil)
@@ -392,7 +392,7 @@ func (s *Server) redBall(w http.ResponseWriter, r *http.Request) {
 
 // ---------- ticker ----------
 
-// RunMatchRules stops the clock at the card minute and at the POWER BALL
+// RunMatchRules stops the clock at the card minute and at the CLICK BALL
 // minute, and raises Live-pult signals.
 func (s *Server) RunMatchRules(ctx context.Context) {
 	t := time.NewTicker(time.Second)
@@ -473,11 +473,11 @@ func (s *Server) matchRulesTick(ctx context.Context, now time.Time) {
 					red_pause_half=$3, updated_at=now()
 					WHERE id=$1 AND status='live' AND clock_started_at IS NOT NULL AND red_pause_half < $3`, x.id, int(base+at), x.hIdx)
 				if err != nil {
-					slog.Warn("match rules: power ball pause", "match", x.id, "err", err)
+					slog.Warn("match rules: click ball pause", "match", x.id, "err", err)
 					continue
 				}
 				if n, _ := res.RowsAffected(); n > 0 {
-					slog.Info("power ball pause", "match", x.id, "half", x.hIdx)
+					slog.Info("click ball pause", "match", x.id, "half", x.hIdx)
 					s.broadcastMatch(ctx, x.id)
 					if s.sig.once(key(SignalRedNow), now) {
 						s.signal(MatchSignal{MatchID: x.id, Half: x.hIdx, Kind: SignalRedNow})

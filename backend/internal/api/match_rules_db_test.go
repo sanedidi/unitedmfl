@@ -310,11 +310,11 @@ func TestMatchRules(t *testing.T) {
 	expectSignal(SignalRedNow)
 	// the clock stopped at 17:00 until «the ball is in play»
 	if st := get(); st.Running || !st.Paused || st.Offset != 1020 {
-		t.Fatalf("power ball pause: %+v", st)
+		t.Fatalf("click ball pause: %+v", st)
 	}
 	tick()
 	if st := get(); st.Running {
-		t.Fatalf("power ball pause ended by itself: %+v", st)
+		t.Fatalf("click ball pause ended by itself: %+v", st)
 	}
 	if c, _ := call("POST", "/red-ball", nil); c != 200 {
 		t.Fatalf("red ball ack: %d", c)

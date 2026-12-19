@@ -51,7 +51,7 @@ func header(ctx context.Context, m *match, now time.Time) string {
 		}
 		sb.WriteString("\n")
 		if m.redBall(now) {
-			sb.WriteString(tr(ctx, "🔴 <b>POWER BALL</b> · har bir gol = 2 gol\n"))
+			sb.WriteString(tr(ctx, "🔴 <b>CLICK BALL</b> · har bir gol = 2 gol\n"))
 		}
 	}
 	if m.HomePen != nil && m.AwayPen != nil {
@@ -207,7 +207,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 			rows = append(rows, []button{{Text: tr(ctx, "🃏 Secret card — kartalarni tanlash"), Data: fmt.Sprintf("K:%d", m.ID)}})
 		}
 		redWait := m.redBall(now()) && m.RedBallAckHalf < m.halfNo()
-		if redWait { // the clock stopped at the power ball minute: «the ball is in play» starts it again
+		if redWait { // the clock stopped at the click ball minute: «the ball is in play» starts it again
 			rows = append(rows, []button{{Text: tr(ctx, "⚽ To‘p o‘yinga kirdi"), Data: fmt.Sprintf("B:%d", m.ID)}})
 		}
 		if m.ClockStartedAt == nil && !redWait {
@@ -296,11 +296,11 @@ func pickerScreen(ctx context.Context, d *matchDetail, p *pending, now time.Time
 	}
 	switch {
 	case p.kind.code == mediaGoal && m.redBall(now):
-		sb.WriteString(tr(ctx, "⭐ <b>Media o‘yinchi goli + power ball:</b> gol 3 gol bo‘lib yoziladi.\n"))
+		sb.WriteString(tr(ctx, "⭐ <b>Media o‘yinchi goli + click ball:</b> gol 3 gol bo‘lib yoziladi.\n"))
 	case p.kind.code == mediaGoal:
 		sb.WriteString(tr(ctx, "⭐ <b>Media o‘yinchi goli:</b> gol 2 gol bo‘lib yoziladi.\n"))
 	case isGoal(p.kind.typ) && m.redBall(now):
-		sb.WriteString(tr(ctx, "🔴 <b>Power ball:</b> gol 2 gol bo‘lib yoziladi.\n"))
+		sb.WriteString(tr(ctx, "🔴 <b>Click ball:</b> gol 2 gol bo‘lib yoziladi.\n"))
 	}
 	sb.WriteString("\n" + prompt)
 	if len(p.people) == 0 {

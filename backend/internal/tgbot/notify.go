@@ -73,10 +73,10 @@ func notifyScreen(ctx context.Context, d *matchDetail, half int, kind string, no
 	case "card_pick":
 		return cardsScreen(ctx, d, now)
 	case "red_soon":
-		return trf(ctx, "🔴 <b>Power ball 20 soniyadan keyin</b>\n%s · %d-taym\n\nPower ballni tayyorlang.", teams, half),
+		return trf(ctx, "🔴 <b>Click ball 20 soniyadan keyin</b>\n%s · %d-taym\n\nClick ballni tayyorlang.", teams, half),
 			&inlineKeyboard{Rows: [][]button{{console}}}
 	case "red_now":
-		return trf(ctx, "🔴 <b>Power ballni maydonga tashlang!</b>\n%s · %d-taym\n\n⏸ Taymer to‘xtatildi. To‘p o‘yinga kirgach «To‘p o‘yinga kirdi»ni bosing — taymer yana yuradi.\nOxirgi %d daqiqa: har bir gol 2 gol bo‘lib hisoblanadi.", teams, half, m.RedBallMinutes),
+		return trf(ctx, "🔴 <b>Click ballni maydonga tashlang!</b>\n%s · %d-taym\n\n⏸ Taymer to‘xtatildi. To‘p o‘yinga kirgach «To‘p o‘yinga kirdi»ni bosing — taymer yana yuradi.\nOxirgi %d daqiqa: har bir gol 2 gol bo‘lib hisoblanadi.", teams, half, m.RedBallMinutes),
 			&inlineKeyboard{Rows: [][]button{{{Text: tr(ctx, "⚽ To‘p o‘yinga kirdi"), Data: fmt.Sprintf("B:%d", m.ID)}}, {console}}}
 	}
 	return "", nil

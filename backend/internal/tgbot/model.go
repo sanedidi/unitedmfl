@@ -492,7 +492,7 @@ var shootoutKinds = []kind{
 	{"sm", "shootout_missed", "❌ O‘tkazdi", "Kim o‘tkazib yubordi?"},
 }
 
-// mediaGoal: the «Media gol» button — a goal by a media person (×2, ×3 with the power ball).
+// mediaGoal: the «Media gol» button — a goal by a media person (×2, ×3 with the click ball).
 const mediaGoal = "mg"
 
 func kindByCode(code string) (kind, bool) {

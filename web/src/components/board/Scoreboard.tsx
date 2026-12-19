@@ -473,7 +473,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
     return (
       <div className="tb-screen tb-redflash">
         <img className="tb-redball" src="/tablo/ball.png" alt="" />
-        <div className="tb-redflash-t">{tx("POWER BALL!")}</div>
+        <div className="tb-redflash-t">{tx("CLICK BALL!")}</div>
         <div className="tb-redflash-s">{tx("Oxirgi {0} daqiqa  ·  har bir gol = 2 gol", m.red_ball_minutes)}</div>
         <div className="tb-x2">GOL ×2</div>
         {!m.clock_started_at && <div className="tb-red-wait"><i />{tx("Taymer {0} da to‘xtatilgan · to‘p o‘yinga kirishi kutilmoqda", mmss(shownSec(m, now)))}</div>}
@@ -490,7 +490,7 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
   };
   let pill: React.ReactNode = <span className="tb-pill lime">{half === 1 ? tx("1-TAYM") : m.period === "ET" ? tx("QO‘SHIMCHA VAQT") : tx("2-TAYM")}</span>;
   if (phase.kind === "card-pick") pill = <span className="tb-pill red">{tx("PAUZA · SECRET CARD")}</span>;
-  else if (red) pill = <span className="tb-pill red">{tx("POWER BALL  ·  GOL ×2")}</span>;
+  else if (red) pill = <span className="tb-pill red">{tx("CLICK BALL  ·  GOL ×2")}</span>;
   else if (paused && inPlay(m)) pill = <span className="tb-pill dark">{tx("PAUZA")}</span>;
 
   const pick = phase.kind === "card-pick";
@@ -501,12 +501,12 @@ function LiveScreen({ d, now, sound }: { d: MatchDetail; now: number; sound: boo
 
   return (
     <div className={`tb-screen${red ? " tb-redmode" : ""}`}>
-      <TopBar m={m} badge={pick || (paused && inPlay(m)) ? tx("PAUZA") : red ? tx("POWER BALL") : tx("JONLI")} />
+      <TopBar m={m} badge={pick || (paused && inPlay(m)) ? tx("PAUZA") : red ? tx("CLICK BALL") : tx("JONLI")} />
       {phase.kind === "card-soon" && (
         <Banner kind="card" title={tx("SECRET CARD yaqinlashmoqda")} sub={tx("{0}-daqiqada taymer to‘xtaydi · har bir jamoa bitta karta oladi", m.card_minute)} left={phase.left} />
       )}
       {phase.kind === "red-soon" && (
-        <Banner kind="red" title={tx("POWER BALL {0}:00 da", (m.half_minutes || 45) * (perHalf(m) ? 1 : half) - (m.red_ball_minutes || 0))} sub={tx("Oxirgi {0} daqiqada har bir gol 2 gol hisoblanadi", m.red_ball_minutes)} left={phase.left} />
+        <Banner kind="red" title={tx("CLICK BALL {0}:00 da", (m.half_minutes || 45) * (perHalf(m) ? 1 : half) - (m.red_ball_minutes || 0))} sub={tx("Oxirgi {0} daqiqada har bir gol 2 gol hisoblanadi", m.red_ball_minutes)} left={phase.left} />
       )}
       <Main
         m={m}

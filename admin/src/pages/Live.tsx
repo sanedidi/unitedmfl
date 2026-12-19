@@ -110,7 +110,7 @@ const NEXT: Record<string, { period: string; label: string; primary?: boolean }[
 };
 
 type Action = { type: string; label: string; cls?: string; icon?: React.ReactNode; media?: boolean };
-// a goal by a media person: ×2, ×3 with the power ball (when the match has the rule on)
+// a goal by a media person: ×2, ×3 with the click ball (when the match has the rule on)
 const MEDIA_GOAL: Action = { type: "goal", label: tx("Media gol"), cls: "goal", icon: <span style={{ fontSize: 18 }}>⭐</span>, media: true };
 const ACTIONS: Action[] = [
   { type: "goal", label: tx("Gol"), cls: "goal", icon: <I.ball size={20} /> },
@@ -517,14 +517,14 @@ function RulesPanel({ d, offset, rule }: { d: MatchDetail; offset: number; rule:
     <div className="stack" style={{ gap: 12 }}>
       {redOn && !acked && (
         <div className="card card-pad stack" style={{ background: "var(--red-500)", color: "#fff", borderColor: "var(--red-500)", gap: 10 }}>
-          <b style={{ fontSize: 20 }}>🔴 {tx("Power ballni maydonga tashlang!")}</b>
+          <b style={{ fontSize: 20 }}>🔴 {tx("Click ballni maydonga tashlang!")}</b>
           {!m.clock_started_at && <span>⏸ {tx("Taymer to‘xtatildi. To‘p o‘yinga kirgach tugmani bosing — taymer yana yuradi.")}</span>}
           <span>{tx("Oxirgi {0} daqiqa: har bir gol 2 gol hisoblanadi.", redMin)}</span>
           <button className="btn btn-lg btn-block" style={{ background: "#fff", color: "var(--red-600)", borderColor: "#fff" }} onClick={() => rule("/red-ball", {}, tx("To‘p o‘yinda — taymer yurdi"))}>⚽ {tx("To‘p o‘yinga kirdi")}</button>
         </div>
       )}
-      {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Power ball o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}
-      {redSoon && <div className="card card-pad small">⏳ {tx("Power ballga {0} qoldi — tayyorlaning", mmss(redAt - t))}</div>}
+      {redOn && acked && <div className="card card-pad small" style={{ borderColor: "var(--red-500)" }}>🔴 <b>{tx("Click ball o‘yinda")}</b> · {tx("har bir gol = 2 gol")}</div>}
+      {redSoon && <div className="card card-pad small">⏳ {tx("Click ballga {0} qoldi — tayyorlaning", mmss(redAt - t))}</div>}
 
       {cardAt > 0 && !stage && !cardDone && t < cardAt && t >= cardAt - 60 && (
         <div className="card card-pad small">🃏 {tx("Secret card {0} dan keyin: taymer o‘zi to‘xtaydi", mmss(cardAt - t))}</div>

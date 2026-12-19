@@ -36,8 +36,8 @@ const STEPS: Step[] = [
   { at: 61, label: "Kartalar ekranda", kind: "live", cards: true, build: (_, s) => ({ period: "1H", clock_started_at: null, clock_offset_sec: 420, sc_stage: "show", sc_half: 1, sc_show_at: new Date(s).toISOString() }) },
   { at: 93, label: "O‘yin davom etmoqda", kind: "live", cards: true, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(7 * 60)(s) }) },
   { at: 97, label: "Media persona goli ×2", kind: "live", cards: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(7 * 60 + 4)(s) }) },
-  { at: 109, label: "Power ball yaqinlashmoqda", kind: "live", cards: true, used: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(16 * 60 + 42)(s) }) },
-  { at: 137, label: "Power ball + media persona · GOL ×3", kind: "live", cards: true, used: true, goals: 2, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(17 * 60 + 10)(s) }) },
+  { at: 109, label: "Click ball yaqinlashmoqda", kind: "live", cards: true, used: true, goals: 1, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(16 * 60 + 42)(s) }) },
+  { at: 137, label: "Click ball + media persona · GOL ×3", kind: "live", cards: true, used: true, goals: 2, build: (_, s) => ({ period: "1H", sc_half: 1, ...run(17 * 60 + 10)(s) }) },
   { at: 151, label: "Tanaffus", kind: "live", cards: true, used: true, goals: 2, build: () => ({ status: "halftime", period: "HT", clock_started_at: null, clock_offset_sec: H * 60, sc_half: 1 }) },
   { at: 155, label: "Media penalti boshlandi", kind: "live", cards: true, used: true, goals: 2, mp: 0, build: ht("on") },
   { at: 159, label: "Media penalti · 1-zarba", kind: "live", cards: true, used: true, goals: 2, mp: 1, build: ht("on") },
@@ -138,7 +138,7 @@ export function useDemo(now: number): DemoFrame {
       ev(1, "home", "goal", 3, players[0]),
       ev(2, "away", "yellow", 5, players[1]),
       ...(goals >= 1 ? [{ ...ev(3, "home", "goal", 8, players[0]), value: 2, media: true }] : []), // a media person
-      ...(goals >= 2 ? [{ ...ev(4, "away", "goal", 18, players[1]), value: 3, media: true }] : []), // a media person, power ball
+      ...(goals >= 2 ? [{ ...ev(4, "away", "goal", 18, players[1]), value: 3, media: true }] : []), // a media person, click ball
     ];
     const cards: MatchCard[] = step.cards
       ? [
