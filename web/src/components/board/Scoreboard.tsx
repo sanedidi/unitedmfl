@@ -34,8 +34,44 @@ export function Scoreboard({ venue, matchId, sound, demo }: { venue: string; mat
     setReady(true);
     preloadCardVideos();
   }, []);
+  useRemoteReload();
   if (!ready) return <div className="tb-root" />;
   return demo ? <DemoBoard sound={sound} /> : <LiveBoard venue={venue} matchId={matchId} sound={sound} />;
+}
+
+/** Reloads the page when the operator asks for it in the Live-pult bot. */
+function useRemoteReload() {
+  useEffect(() => {
+    let seen = -1; // the stamp at the start; a newer one means «reload»
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const r = await fetch("/api/v1/board/reload", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        if (r.ok) {
+          const { reload } = (await r.json()) as { reload: number };
+          if (seen < 0) seen = reload;
+          else if (reload > seen) {
+            // only when the page itself answers: a reload into an error page
+            // would leave the monitor dead until someone walks up to it
+            const page = await fetch(window.location.href, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+            if (page.ok && !stop) {
+              window.location.reload();
+              return;
+            }
+          }
+        }
+      } catch {
+        /* offline: the next poll retries */
+      }
+      if (!stop) t = setTimeout(poll, 3000);
+    };
+    poll();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, []);
 }
 
 /** /tablo?demo=1: every screen on a made-up match (see Demo.tsx). */

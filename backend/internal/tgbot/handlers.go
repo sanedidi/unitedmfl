@@ -229,6 +229,18 @@ func (b *Bot) dispatch(ctx context.Context, op *operator, chatID int64, msgID in
 		text, kb := logScreen(ctx, d)
 		return tr(ctx, "Voqea allaqachon o‘chirilgan"), false, b.tg.edit(ctx, chatID, msgID, text, kb)
 
+	case "O": // reload the page of the stadium screens; the message stays as it is
+		var res struct {
+			Online bool `json:"online"`
+		}
+		if err := b.call(ctx, op, http.MethodPost, "/api/v1/admin/board/reload", map[string]any{}, "", &res); err != nil {
+			return "", false, err
+		}
+		if !res.Online {
+			return tr(ctx, "⚠️ Ochiq tablo topilmadi. Monitorda sahifa ochiqligini va internetni tekshiring."), true, nil
+		}
+		return tr(ctx, "🖥 Tablo bir necha soniyada qayta yuklanadi"), false, nil
+
 	case "N": // a label button
 		return "", false, nil
 
@@ -661,7 +673,7 @@ func (b *Bot) showList(ctx context.Context, op *operator, chatID int64, msgID in
 		}
 		rows = append(rows, []button{{Text: label, Data: fmt.Sprintf("M:%d", m.ID)}})
 	}
-	rows = append(rows, []button{{Text: tr(ctx, "🔄 Yangilash"), Data: "L"}})
+	rows = append(rows, []button{{Text: tr(ctx, "🔄 Yangilash"), Data: "L"}}, boardReloadRow(ctx))
 	return b.show(ctx, chatID, msgID, text, &inlineKeyboard{Rows: rows})
 }
 

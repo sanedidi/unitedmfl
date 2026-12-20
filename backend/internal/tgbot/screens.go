@@ -179,6 +179,11 @@ func cardsLine(ctx context.Context, d *matchDetail) string {
 	return sb.String()
 }
 
+// boardReloadRow: reload the page on the stadium screens.
+func boardReloadRow(ctx context.Context) []button {
+	return []button{{Text: tr(ctx, "🖥 Tabloni qayta yuklash"), Data: "O"}}
+}
+
 func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() time.Time) (string, *inlineKeyboard) {
 	m := &d.Match
 	var sb strings.Builder
@@ -269,6 +274,7 @@ func consoleScreen(ctx context.Context, d *matchDetail, side string, now func() 
 	}
 	rows = append(rows,
 		[]button{{Text: tr(ctx, "📜 Voqealar"), Data: fmt.Sprintf("G:%d", m.ID)}, {Text: tr(ctx, "🔄 Yangilash"), Data: fmt.Sprintf("M:%d", m.ID)}},
+		boardReloadRow(ctx),
 		[]button{{Text: tr(ctx, "⬅️ Matchlar"), Data: "L"}},
 	)
 	return sb.String(), &inlineKeyboard{Rows: rows}

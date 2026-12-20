@@ -49,6 +49,7 @@ type Server struct {
 	// match rules (match_rules.go): Live-pult signals, each sent once
 	OnSignal func(MatchSignal)
 	sig      signalLog
+	reload   boardReload // remote reload of the stadium screens (board_reload.go)
 
 	// team self-registration
 	sms              sms.Sender
@@ -151,6 +152,7 @@ func (s *Server) Routes() http.Handler {
 		r.Get("/live/{id}", s.liveStream)
 		// stadium big screen: matches of the day
 		r.Get("/board", s.publicBoard)
+		r.Get("/board/reload", s.publicBoardReload)
 		s.mountRegistration(r)  // team self-registration site
 		s.mountTeamCabinet(r)   // team cabinet on the same site (login + password)
 		s.mountTicketsPublic(r) // match tickets: zones, checkout, order and ticket pages, payments
@@ -200,6 +202,7 @@ func (s *Server) Routes() http.Handler {
 			})
 			r.Group(func(r chi.Router) {
 				r.Use(s.can(auth.PermLive))
+				r.Post("/board/reload", s.requestBoardReload)
 				r.Post("/matches/{id}/period", s.setPeriod)
 				r.Post("/matches/{id}/clock", s.matchClock)
 				r.Post("/matches/{id}/cards/start", s.cardsStart)
