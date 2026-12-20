@@ -11,6 +11,7 @@
     "test:seo": "node scripts/seo-check.mjs"
   },
   "dependencies": {
+    "framer-motion": "15.0.3",
     "next": "15.5.29",
     "qrcode": "1.5.4",
     "react": "19.2.9",

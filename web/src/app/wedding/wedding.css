@@ -1,0 +1,94 @@
+/* /wedding — anniversary greeting. Every rule is scoped to .wd. */
+
+@font-face { font-family: "Prata"; src: url("/wedding/prata-cyr.woff2") format("woff2"); font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "Prata"; src: url("/wedding/prata-lat.woff2") format("woff2"); font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
+
+body:has(.wd) > .header, body:has(.wd) > .footer { display: none; }
+
+.wd {
+  --wine: #5e1422; --ink: #3a1219; --ivory: #f7f1ea; --soft: #6b434a; --blush: #ebcfc6;
+  background: var(--ivory); color: var(--ink); overflow: clip;
+  font-family: var(--font-inter), "Inter Cyr", system-ui, sans-serif;
+}
+.wd-wine { background: var(--wine); color: var(--ivory); }
+.wd h1, .wd h2 { margin: 0; font-family: "Prata", Georgia, serif; font-weight: 400; letter-spacing: 0; color: inherit; outline: none; text-wrap: balance; }
+.wd h1 { font-size: clamp(42px, 4.9vw, 104px); line-height: 1.14; }
+.wd h2 { font-size: clamp(36px, 4.4vw, 84px); line-height: 1.2; }
+.wd p { margin: 0; max-width: 32ch; font-size: clamp(18px, 1.5vw, 26px); line-height: 1.5; color: var(--soft); text-wrap: balance; }
+.wd-wine p { color: var(--blush); }
+.wd img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.wd-mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .12em; margin-bottom: -.12em; }
+.wd-word { display: inline-block; }
+.wd-copy { display: flex; flex-direction: column; justify-content: center; gap: clamp(20px, 2.4vw, 40px); padding: clamp(48px, 7vw, 128px); min-width: 0; }
+
+/* opening */
+.wd-hero { min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: 43fr 57fr; align-items: center; }
+.wd-hero-text { padding-left: clamp(24px, 6vw, 112px); display: flex; flex-direction: column; gap: clamp(20px, 2.4vw, 40px); position: relative; z-index: 1; }
+.wd-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1vw, 18px); padding: 32px clamp(24px, 4vw, 72px); align-items: start; width: 100%; max-width: 78vh; justify-self: center; }
+.wd-tile > div { aspect-ratio: 4 / 4.6; overflow: hidden; }
+.wd-tile:nth-child(even) { margin-top: clamp(24px, 4vw, 72px); }
+.wd-tile:nth-child(odd):nth-child(n + 3) { margin-top: calc(-1 * clamp(24px, 4vw, 72px)); }
+.wd-tile-cafe img { object-position: 50% 20%; }
+.wd-tile-bridge img { object-position: 50% 45%; }
+.wd-tile-words img { object-position: 60% 40%; }
+
+/* photo + text */
+.wd-scene { display: grid; grid-template-columns: 1fr 1fr; min-height: 100vh; min-height: 100svh; }
+.wd-scene.is-flip .wd-frame { order: 2; }
+.wd-frame { position: relative; min-height: 100%; }
+.wd-curtain { position: absolute; inset: 0; overflow: hidden; }
+.wd-drift { width: 100%; height: 100%; }
+.wd-scene-cafe img { object-position: 50% 20%; }
+.wd-scene-bridge img { object-position: 50% 45%; }
+.wd-scene-team img { object-position: 50% 25%; }
+
+/* two halves that meet */
+.wd-meet { display: grid; grid-template-columns: 58fr 42fr; min-height: 100vh; min-height: 100svh; }
+.wd-halves { position: relative; overflow: hidden; }
+.wd-half { position: absolute; inset: 0; }
+.wd-half img { object-position: 50% 60%; }
+/* the halves overlap by a hair so no seam shows once they meet */
+.wd-half-l { clip-path: inset(0 49.9% 0 0); }
+.wd-half-r { clip-path: inset(0 0 0 50%); }
+
+/* wishes: lines light up while the block is pinned */
+.wd-wishes { height: 240vh; }
+.wd-wishes-in { position: sticky; top: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: clamp(32px, 5vw, 88px); padding: 48px clamp(24px, 6vw, 112px); }
+.wd-wishes ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: clamp(18px, 2vw, 36px); }
+.wd-wishes li { font: 400 clamp(28px, 4.4vw, 84px)/1.25 "Prata", Georgia, serif; color: var(--wine); }
+
+/* finale */
+.wd-final { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; min-height: 100vh; min-height: 100svh; overflow: hidden; }
+.wd-final small { font-size: 14px; color: var(--blush); }
+.wd-arch { justify-self: center; height: min(88vh, 56vw); aspect-ratio: 4 / 5; border-radius: 999px 999px 0 0; overflow: hidden; align-self: end; transform-origin: 50% 100%; }
+.wd-arch-in { width: 100%; height: 100%; transform-origin: 50% 35%; }
+.wd-petals { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.wd-final .wd-copy, .wd-arch { position: relative; z-index: 1; }
+.wd-petals i { position: absolute; top: 0; opacity: 0; background: #f3d9d3; border-radius: 90% 10% 90% 30%; }
+
+/* play / pause */
+.wd-play { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 5; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 1px solid var(--blush); border-radius: 50%; background: var(--ivory); color: var(--wine); cursor: pointer; }
+.wd-play:focus-visible { outline: 3px solid var(--blush); outline-offset: 3px; }
+
+@media (max-width: 800px) {
+  .wd-hero { grid-template-columns: 1fr; align-content: center; padding: 56px 0 32px; }
+  .wd-hero-text { padding: 0 24px; }
+  .wd-tiles { padding: 40px 24px 24px; max-width: none; }
+  .wd-scene, .wd-meet, .wd-final { grid-template-columns: 1fr; min-height: 0; }
+  .wd-scene.is-flip .wd-frame { order: 0; }
+  .wd-frame, .wd-halves { aspect-ratio: 4 / 5; min-height: 0; }
+  .wd-copy { padding: 40px 24px 88px; }
+  .wd-meet .wd-copy { padding-bottom: 72px; }
+  .wd-scene-team .wd-copy { padding-bottom: 24px; }
+  .wd-final .wd-copy { padding: 88px 24px 40px; }
+  .wd-arch { height: auto; width: min(88vw, 520px); }
+}
+
+/* reduced motion: the finished page, nothing moves */
+@media (prefers-reduced-motion: reduce) {
+  .wd [data-m] { transform: none !important; opacity: 1 !important; clip-path: none !important; }
+  .wd .wd-half-l { clip-path: inset(0 49.9% 0 0) !important; }
+  .wd .wd-half-r { clip-path: inset(0 0 0 50%) !important; }
+  .wd-petals { display: none; }
+  .wd-wishes { height: auto; }
+}
